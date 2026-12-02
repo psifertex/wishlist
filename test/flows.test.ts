@@ -268,3 +268,61 @@ describe("spoiler protection on person hostnames", () => {
     expect(await new Client(null).html(`/${person.slug}/${list.slug}?buying=1`)).toContain("Already taken");
   });
 });
+
+describe("moving items between lists", () => {
+  it("moves or also adds items to another of the owner's lists", async () => {
+    const { admin, person, list } = await bootstrap();
+    const a = await addItem(admin, list.id, "Alpha");
+    const b = await addItem(admin, list.id, "Bravo");
+    const res = await admin.post("/app/lists", { person: person.id, name: "Birthday" });
+    const bday = res.headers.get("location")!.split("/").pop()!;
+    const kid = await new Client("kid@example.com").get("/app").then(() => approve(admin, "kid@example.com", "Kid"));
+
+    const members = async (listId: string) =>
+      (await q<Row>("SELECT item_id FROM list_items WHERE list_id = ? ORDER BY position", listId)).map((r) => r.item_id);
+
+    // Someone else's list is refused.
+    await admin.post(`/app/lists/${list.id}/move-items`, { items: [a.id], to: kid.list.id, mode: "move" });
+    expect(await members(list.id)).toEqual([a.id, b.id]);
+    expect(await members(kid.list.id)).toEqual([]);
+
+    await admin.post(`/app/lists/${list.id}/move-items`, { items: [b.id], to: bday, mode: "copy" });
+    expect(await members(list.id)).toEqual([a.id, b.id]);
+    expect(await members(bday)).toEqual([b.id]);
+
+    const move = await admin.post(`/app/lists/${list.id}/move-items`, { items: [a.id, b.id], to: bday, mode: "move" });
+    expect(decodeURIComponent(move.headers.get("location")!)).toContain("Moved 2 items to Birthday");
+    expect(await members(list.id)).toEqual([]);
+    expect(await members(bday)).toEqual([b.id, a.id]);
+
+    // Only items actually on the source list move.
+    await admin.post(`/app/lists/${list.id}/move-items`, { items: [a.id], to: bday, mode: "move" });
+    expect(await members(bday)).toEqual([b.id, a.id]);
+  });
+
+  it("shows move controls only when there's another list", async () => {
+    const { admin, person, list } = await bootstrap();
+    await addItem(admin, list.id, "Alpha");
+    expect(await admin.html(`/app/lists/${list.id}`)).not.toContain("move-items");
+    await admin.post("/app/lists", { person: person.id, name: "Birthday" });
+    expect(await admin.html(`/app/lists/${list.id}`)).toContain("move-items");
+  });
+});
+
+describe("public layouts", () => {
+  it("uses the owner's layout, lets visitors switch, and remembers their choice", async () => {
+    const { admin, person, list } = await bootstrap();
+    await addItem(admin, list.id, "Alpha");
+    const path = `/${person.slug}/${list.slug}`;
+    const visitor = new Client(null);
+    expect(await visitor.html(path)).toContain("items layout-list");
+
+    await admin.post(`/app/lists/${list.id}`, { name: list.name, layout: "grid", is_default: "1" });
+    expect((await q<Row>("SELECT layout FROM lists WHERE id = ?", list.id))[0]!.layout).toBe("grid");
+    expect(await visitor.html(path)).toContain("items layout-grid");
+
+    expect(await visitor.html(`${path}?layout=compact`)).toContain("items layout-compact");
+    expect(await visitor.html(path)).toContain("items layout-compact");
+    expect(await new Client(null).html(`${path}?layout=bogus`)).toContain("items layout-grid");
+  });
+});

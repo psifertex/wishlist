@@ -51,6 +51,10 @@ export const hostnames = sqliteTable("hostnames", {
     .references(() => people.id, { onDelete: "cascade" }),
 });
 
+/** How the public page shows a list's items: rich rows, picture cards, or dense rows. */
+export const LIST_LAYOUTS = ["list", "grid", "compact"] as const;
+export type ListLayout = (typeof LIST_LAYOUTS)[number];
+
 export const lists = sqliteTable(
   "lists",
   {
@@ -62,6 +66,8 @@ export const lists = sqliteTable(
     slug: text("slug").notNull(),
     eventDate: text("event_date"),
     isDefault: integer("is_default", { mode: "boolean" }).notNull().default(false),
+    /** The owner's choice; visitors can switch for themselves. */
+    layout: text("layout", { enum: LIST_LAYOUTS }).notNull().default("list"),
     archivedAt: integer("archived_at"),
     createdAt: integer("created_at").notNull(),
   },

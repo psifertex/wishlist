@@ -1,0 +1,1 @@
+ALTER TABLE `lists` ADD `layout` text DEFAULT 'list' NOT NULL;

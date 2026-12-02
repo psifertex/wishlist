@@ -100,7 +100,12 @@ Features postponed past v1 are listed under [Later](#later).
   - quantity wanted
   - priority
   - notes
-- R9. An owner can reorder, edit, and remove items.
+- R9. An owner can reorder, edit, and remove items, and move items (one at a
+  time or a selection) to another of their lists, or also add them there.
+  Claims keep the list they were made from, so moving never changes a reveal.
+- R9a. Each list has a public **layout**: list (pictures, notes, details),
+  grid (picture cards) or compact (short rows). The owner picks the default;
+  visitors can switch, and their choice is remembered in a cookie.
 
 ### Claims, secrecy & reveal
 
@@ -319,7 +324,8 @@ users         email (pk), person_id?, status (pending|active|rejected),
               decided_at?, created_at
 managers      manager_person_id, person_id
 hostnames     hostname (pk), person_id
-lists         id, person_id, name, slug, event_date?, is_default, archived_at?
+lists         id, person_id, name, slug, event_date?, is_default,
+              layout (list|grid|compact), archived_at?
 items         id, person_id, title, url?, asin?, isbn?, format?, variant_text?,
               price_cents?, currency, price_captured_at?, image_key?,
               source_image_url?, notes?, priority, quantity,

@@ -2,7 +2,7 @@ import { and, asc, eq, isNull } from "drizzle-orm";
 import { Hono, type Context } from "hono";
 import { getCookie, setCookie } from "hono/cookie";
 import { getDb } from "../db";
-import { claims, hostnames, items, listItems, lists, people, type List, type Person } from "../db/schema";
+import { claims, hostnames, items, listItems, lists, LIST_LAYOUTS, people, type List, type ListLayout, type Person } from "../db/schema";
 import type { AppEnv, Viewer } from "../env";
 import { optionalViewer } from "../lib/auth";
 import { newId, newToken, sha256Hex } from "../lib/ids";
@@ -17,6 +17,7 @@ import { mainUrl, safeBack, tooMany } from "./util";
 
 const BUYER_COOKIE = "wl_buyer";
 const NAME_COOKIE = "wl_name";
+const LAYOUT_COOKIE = "wl_layout";
 const YEAR_S = 365 * 24 * 60 * 60;
 
 export const publicRoutes = new Hono<AppEnv>();
@@ -28,6 +29,36 @@ async function viewerFor(c: Context<AppEnv>): Promise<Viewer | null> {
 
 function listPath(c: Context<AppEnv>, person: Person, list: List): string {
   return c.get("site").kind === "person" ? `/${list.slug}` : `/${person.slug}/${list.slug}`;
+}
+
+function isLayout(v: string | undefined): v is ListLayout {
+  return (LIST_LAYOUTS as readonly string[]).includes(v ?? "");
+}
+
+/** A visitor's own choice (?layout=, remembered in a cookie) wins over the owner's default for the list. */
+function chooseLayout(c: Context<AppEnv>, list: List): ListLayout {
+  const asked = c.req.query("layout");
+  if (isLayout(asked)) {
+    setCookie(c, LAYOUT_COOKIE, asked, { ...cookieOpts(c), httpOnly: false });
+    return asked;
+  }
+  const saved = getCookie(c, LAYOUT_COOKIE);
+  return isLayout(saved) ? saved : list.layout;
+}
+
+const LAYOUT_LABELS: Record<ListLayout, string> = { list: "List", grid: "Grid", compact: "Compact" };
+
+function LayoutIcon({ layout }: { layout: ListLayout }) {
+  const d = {
+    list: "M3 4h4v4H3zM9 5h8v2H9zM3 12h4v4H3zM9 13h8v2H9z",
+    grid: "M3 3h6v6H3zM11 3h6v6h-6zM3 11h6v6H3zM11 11h6v6h-6z",
+    compact: "M3 4h14v2H3zM3 9h14v2H3zM3 14h14v2H3z",
+  }[layout];
+  return (
+    <svg viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+      <path d={d} />
+    </svg>
+  );
 }
 
 function cookieOpts(c: Context<AppEnv>) {
@@ -296,6 +327,8 @@ async function renderPersonList(c: Context<AppEnv>, person: Person, listSlug: st
   const savedName = decodeURIComponent(getCookie(c, NAME_COOKIE) ?? "");
   const elsewhere = wantsBuying ? await myOtherClaims(db, person.id, views.map((v) => v.item.id), perspective) : [];
   const back = wantsBuying ? `${here}?buying=1` : here;
+  const layout = chooseLayout(c, list);
+  const layoutHref = (l: ListLayout) => `${here}?${wantsBuying ? "buying=1&" : ""}layout=${l}`;
 
   return c.html(
     <Layout
@@ -304,10 +337,9 @@ async function renderPersonList(c: Context<AppEnv>, person: Person, listSlug: st
       mainUrl={main}
       checkLogin={c.get("site").kind === "person"}
     >
-      <h1>
-        {person.displayName}: {list.name}
-      </h1>
-      {list.eventDate && <p class="muted">For {formatEventDate(list.eventDate)}</p>}
+      <p class="eyebrow">{person.displayName}'s wishlist</p>
+      <h1>{list.name}</h1>
+      {list.eventDate && <p class="lede">For {formatEventDate(list.eventDate)}</p>}
       {otherLists.length > 1 && (
         <nav class="tabs">
           {otherLists.map((l) => (
@@ -330,8 +362,8 @@ async function renderPersonList(c: Context<AppEnv>, person: Person, listSlug: st
           <a href={here}>go back</a>.
         </div>
       ) : (
-        <div class="banner" data-buy-banner data-owner-slug={person.slug} data-edit-url={`${main}/app/lists/${list.id}`}>
-          <p style="margin-top:0">Want to get something from this list?</p>
+        <div class="banner hero-banner" data-buy-banner data-owner-slug={person.slug} data-edit-url={`${main}/app/lists/${list.id}`}>
+          <p>🎁 Want to get something from this list?</p>
           <div class="actions">
             <a class="btn primary" href={buyUrl}>
               I'm buying a gift
@@ -343,19 +375,37 @@ async function renderPersonList(c: Context<AppEnv>, person: Person, listSlug: st
         </div>
       )}
       {views.length === 0 ? (
-        <p class="muted">Nothing on this list yet.</p>
+        <p class="empty">
+          <span class="big">🎁</span>
+          Nothing on this list yet.
+        </p>
       ) : (
-        <ul class="items">
-          {views.map((v) => (
-            <ItemCard c={c} v={v} list={list} buying={wantsBuying} owner={owner} back={back} savedName={savedName} />
-          ))}
-        </ul>
+        <>
+          <div class="toolbar">
+            <span class="count">
+              {views.length} {views.length === 1 ? "item" : "items"}
+            </span>
+            <nav class="seg" aria-label="Layout">
+              {LIST_LAYOUTS.map((l) => (
+                <a href={layoutHref(l)} class={l === layout ? "current" : ""} aria-current={l === layout ? "true" : undefined}>
+                  <LayoutIcon layout={l} />
+                  {LAYOUT_LABELS[l]}
+                </a>
+              ))}
+            </nav>
+          </div>
+          <ul class={`items layout-${layout}`}>
+            {views.map((v) => (
+              <ItemCard c={c} v={v} list={list} buying={wantsBuying} owner={owner} back={back} savedName={savedName} />
+            ))}
+          </ul>
+        </>
       )}
       {elsewhere.length > 0 && (
         <>
           <h2>Also getting for {person.displayName}</h2>
           <p class="muted">These aren't on this list any more, but you said you're getting them.</p>
-          <ul class="items">
+          <ul class={`items layout-${layout}`}>
             {elsewhere.map((v) => (
               <ItemCard c={c} v={v} list={list} buying={wantsBuying} owner={false} back={back} savedName={savedName} offList />
             ))}
@@ -382,10 +432,20 @@ function ItemCard(props: {
   const img = imageUrl(c.env, item.imageKey, item.sourceImageUrl);
   const done = v.remainingQty === 0;
   const showStatus = buying || owner;
+  const details = [
+    item.format && item.format !== "any" ? item.format : null,
+    item.variantText,
+    item.quantity > 1 ? `wants ${item.quantity}` : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
   return (
     <li class={`item${buying && done ? " claimed" : ""}`} id={`item-${item.id}`}>
-      {img ? <img src={img} alt="" loading="lazy" /> : <div class="noimg">🎁</div>}
-      <div>
+      <div class="thumb">
+        {img ? <img src={img} alt="" loading="lazy" /> : <div class="noimg">🎁</div>}
+        {item.priority > 0 && <span class="flag">★ Top pick</span>}
+      </div>
+      <div class="body">
         <h3>
           {item.url ? (
             <a href={item.url} rel="noopener noreferrer nofollow" target="_blank">
@@ -395,24 +455,18 @@ function ItemCard(props: {
             item.title
           )}
         </h3>
-        <div class="meta">
-          {[
-            item.format && item.format !== "any" ? item.format : null,
-            item.variantText,
-            item.quantity > 1 ? `wants ${item.quantity}` : null,
-          ]
-            .filter(Boolean)
-            .join(" · ")}
-        </div>
         {item.priceCents != null && (
           <div class="meta">
-            {formatCents(item.priceCents, item.currency)}
-            {item.priceCapturedAt && ` when added (${new Date(item.priceCapturedAt).toLocaleDateString("en-US")})`}
+            <span class="price">{formatCents(item.priceCents, item.currency)}</span>
+            {item.priceCapturedAt && (
+              <span class="asof"> when added ({new Date(item.priceCapturedAt).toLocaleDateString("en-US")})</span>
+            )}
           </div>
         )}
-        {item.notes && <p style="margin:4px 0">{item.notes}</p>}
-        <div class="actions">
-          {item.priority > 0 && <span class="pill hot">Really wants this</span>}
+        {details && <div class="meta">{details}</div>}
+        {item.notes && <p class="notes">{item.notes}</p>}
+        <div class="actions status">
+          {item.priority > 0 && <span class="pill hot">★ Really wants this</span>}
           {showStatus && done && <span class="pill ok">{owner ? "Bought for you" : "Already taken"}</span>}
           {showStatus && !done && v.claimedQty > 0 && (
             <span class="pill">
@@ -426,7 +480,7 @@ function ItemCard(props: {
             .map((cl) => (
               <form class="inline" method="post" action={`/api/claim/${cl.claim.id}/undo`}>
                 <input type="hidden" name="back" value={back} />
-                <span>
+                <span class="mine">
                   ✓ {cl.claim.buyerName} is getting {cl.claim.quantity > 1 ? `${cl.claim.quantity} of these` : "this"}.
                 </span>
                 <button class="small" type="submit">

@@ -31,7 +31,7 @@ export const Layout: FC<{
       <header class="top">
         <a class="brand" href={`${mainUrl}/`}>
           <img src="/logo.svg" alt="" />
-          Wishlist
+          <span>Wishlist</span>
         </a>
         <nav id="site-nav">
           {viewer ? (

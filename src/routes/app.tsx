@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, inArray, isNotNull, isNull, max, notInArray } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, isNotNull, isNull, max, ne, notInArray } from "drizzle-orm";
 import { Hono, type Context } from "hono";
 import { createMiddleware } from "hono/factory";
 import { getDb, type Db } from "../db";
@@ -7,6 +7,7 @@ import {
   claims,
   hostnames,
   items,
+  LIST_LAYOUTS,
   listItems,
   lists,
   people,
@@ -14,6 +15,7 @@ import {
   type BookFormat,
   type Item,
   type List,
+  type ListLayout,
   type Person,
 } from "../db/schema";
 import type { AppEnv, Viewer } from "../env";
@@ -203,47 +205,58 @@ appRoutes.get("/app", async (c) => {
           <a href="/app/admin">Review requests</a>
         </p>
       )}
+      <h1>Hi, {viewer.person.displayName}</h1>
       <div class="actions">
         <a class="btn primary" href="/add">
-          Add an item
+          + Add an item
         </a>
         <a class="btn" href="/install">
           Install the "Add to Wishlist" button
         </a>
       </div>
-      {ppl.map((p) => (
-        <section class="card">
-          <h2 style="margin-top:0">{p.id === viewer.person.id ? "My lists" : `${p.displayName}'s lists`}</h2>
-          <p class="muted">
-            Share: <a href={urls.get(p.id)}>{urls.get(p.id)}</a>
-          </p>
-          <table>
-            <tbody>
-              {allLists
-                .filter((r) => r.list.personId === p.id)
-                .map(({ list, n }) => (
-                  <tr>
-                    <td>
-                      <a href={`/app/lists/${list.id}`}>{list.name}</a> {list.isDefault && <span class="pill">default</span>}
-                    </td>
-                    <td class="muted">{list.eventDate ? formatEventDate(list.eventDate) : "no date"}</td>
-                    <td class="muted">
-                      {n} {n === 1 ? "item" : "items"}
-                    </td>
-                  </tr>
+      {ppl.map((p) => {
+        const mine = allLists.filter((r) => r.list.personId === p.id);
+        return (
+          <section class="card">
+            <div class="section-head">
+              <h2>{p.id === viewer.person.id ? "My lists" : `${p.displayName}'s lists`}</h2>
+              <div class="actions">
+                <a class="btn small" href={`/app/lists/new?person=${p.id}`}>
+                  New list
+                </a>
+                <a class="btn small" href={`/app/received?person=${p.id}`}>
+                  Received
+                </a>
+              </div>
+            </div>
+            <p class="share">
+              Share: <a href={urls.get(p.id)}>{urls.get(p.id)}</a>
+            </p>
+            {mine.length === 0 ? (
+              <p class="muted">No lists yet.</p>
+            ) : (
+              <ul class="listrows">
+                {mine.map(({ list, n }) => (
+                  <li>
+                    <a href={`/app/lists/${list.id}`}>
+                      <span class="name">
+                        {list.name} {list.isDefault && <span class="pill">default</span>}
+                      </span>
+                      <span class="when">{list.eventDate ? formatEventDate(list.eventDate) : "no date"}</span>
+                      <span class="n">
+                        {n} {n === 1 ? "item" : "items"}
+                      </span>
+                      <span class="chev" aria-hidden="true">
+                        ›
+                      </span>
+                    </a>
+                  </li>
                 ))}
-            </tbody>
-          </table>
-          <div class="actions" style="margin-top:8px">
-            <a class="btn small" href={`/app/lists/new?person=${p.id}`}>
-              New list
-            </a>
-            <a class="btn small" href={`/app/received?person=${p.id}`}>
-              Received
-            </a>
-          </div>
-        </section>
-      ))}
+              </ul>
+            )}
+          </section>
+        );
+      })}
     </Layout>,
   );
 });
@@ -371,29 +384,69 @@ appRoutes.get("/app/lists/:id", async (c) => {
     .all();
   const isOwner = owner.id === viewer.person.id;
   const publicUrl = await publicUrlFor(c, db, owner);
+  const siblings = await db
+    .select()
+    .from(lists)
+    .where(and(eq(lists.personId, owner.id), isNull(lists.archivedAt), ne(lists.id, list.id)))
+    .orderBy(asc(lists.createdAt))
+    .all();
+  const listUrl = `${publicUrl.replace(/\/$/, "")}/${list.slug}`;
 
   return c.html(
     <Layout title={list.name} viewer={viewer}>
-      <p class="muted">
+      <p class="eyebrow">
         <a href="/app">My lists</a> / {owner.displayName}
       </p>
       <h1>{list.name}</h1>
-      <p class="muted">
-        Public link:{" "}
-        <a href={`${publicUrl.replace(/\/$/, "")}/${list.slug}`}>{`${publicUrl.replace(/\/$/, "")}/${list.slug}`}</a>
+      <p class="share">
+        {list.eventDate ? `For ${formatEventDate(list.eventDate)} · ` : ""}Public link: <a href={listUrl}>{listUrl}</a>
       </p>
-      <div class="actions">
+      <Flash msg={c.req.query("msg")} />
+      <div class="actions" style="margin-top:14px">
         <a class="btn primary" href={`/add?list=${list.id}`}>
-          Add an item
+          + Add an item
+        </a>
+        <a class="btn" href={listUrl}>
+          View public page
         </a>
       </div>
       {!isOwner && <p class="muted">You manage this list, so you can see what's been bought.</p>}
+      {siblings.length > 0 && views.length > 0 && (
+        <form method="post" action={`/app/lists/${list.id}/move-items`} id="bulk" class="bulkbar">
+          <span class="label">Selected items:</span>
+          <select name="to" aria-label="Destination list" required>
+            <option value="">Choose a list…</option>
+            {siblings.map((l) => (
+              <option value={l.id}>{l.name}</option>
+            ))}
+          </select>
+          <button class="small primary" type="submit" name="mode" value="move">
+            Move
+          </button>
+          <button class="small" type="submit" name="mode" value="copy">
+            Also add
+          </button>
+        </form>
+      )}
       <ul class="items">
         {views.map((v, i) => (
-          <ManageItem c={c} v={v} list={list} first={i === 0} last={i === views.length - 1} showClaims={!isOwner} />
+          <ManageItem
+            c={c}
+            v={v}
+            list={list}
+            siblings={siblings}
+            first={i === 0}
+            last={i === views.length - 1}
+            showClaims={!isOwner}
+          />
         ))}
       </ul>
-      {views.length === 0 && <p class="muted">No items yet.</p>}
+      {views.length === 0 && (
+        <p class="empty">
+          <span class="big">🎁</span>
+          No items yet.
+        </p>
+      )}
 
       {others.length > 0 && (
         <form method="post" action={`/app/lists/${list.id}/include`} class="card">
@@ -415,6 +468,15 @@ appRoutes.get("/app/lists/:id", async (c) => {
         <input id="name" type="text" name="name" value={list.name} required maxlength={60} />
         <label for="event">Event date</label>
         <input id="event" type="date" name="event_date" value={list.eventDate ?? ""} />
+        <label>Public page layout</label>
+        <div class="choices">
+          {LIST_LAYOUTS.map((l) => (
+            <label class="check">
+              <input type="radio" name="layout" value={l} checked={list.layout === l} /> {LAYOUT_NAMES[l]}
+            </label>
+          ))}
+        </div>
+        <p class="muted" style="margin-top:6px">Visitors can still switch layouts for themselves.</p>
         <label class="check">
           <input type="checkbox" name="is_default" value="1" checked={list.isDefault} /> Default list (shown when no
           event is coming up)
@@ -430,44 +492,83 @@ appRoutes.get("/app/lists/:id", async (c) => {
   );
 });
 
-function ManageItem(props: { c: Context<AppEnv>; v: ItemView; list: List; first: boolean; last: boolean; showClaims: boolean }) {
-  const { c, v, list, first, last, showClaims } = props;
+const LAYOUT_NAMES: Record<ListLayout, string> = {
+  list: "List: pictures, notes and details",
+  grid: "Grid: big picture cards",
+  compact: "Compact: short rows",
+};
+
+function ManageItem(props: {
+  c: Context<AppEnv>;
+  v: ItemView;
+  list: List;
+  siblings: List[];
+  first: boolean;
+  last: boolean;
+  showClaims: boolean;
+}) {
+  const { c, v, list, siblings, first, last, showClaims } = props;
   const img = imageUrl(c.env, v.item.imageKey, v.item.sourceImageUrl);
+  const editUrl = `/app/items/${v.item.id}?list=${list.id}`;
+  const details = [v.item.format, v.item.variantText, v.item.quantity > 1 ? `wants ${v.item.quantity}` : null].filter(Boolean).join(" · ");
   return (
-    <li class="item">
-      {img ? <img src={img} alt="" loading="lazy" /> : <div class="noimg">🎁</div>}
-      <div>
+    <li class="item" id={`item-${v.item.id}`}>
+      <div class="thumb">
+        {img ? <img src={img} alt="" loading="lazy" /> : <div class="noimg">🎁</div>}
+        {siblings.length > 0 && (
+          <input class="select" type="checkbox" name="items" value={v.item.id} form="bulk" aria-label={`Select ${v.item.title}`} />
+        )}
+      </div>
+      <div class="body">
         <h3>
-          <a href={`/app/items/${v.item.id}?list=${list.id}`}>{v.item.title}</a>
+          <a href={editUrl}>{v.item.title}</a>
         </h3>
         <div class="meta">
-          {[formatCents(v.item.priceCents, v.item.currency), v.item.format, v.item.variantText].filter(Boolean).join(" · ")}
+          {v.item.priceCents != null && <span class="price">{formatCents(v.item.priceCents, v.item.currency)}</span>}
+          {v.item.priceCents != null && details && " · "}
+          {details}
+        </div>
+        <div class="actions status">
+          {v.item.priority > 0 && <span class="pill hot">★ Really wants this</span>}
+          {!showClaims && v.claims.length > 0 && <span class="pill ok">Bought for you</span>}
         </div>
         {showClaims &&
           v.claims.map((cl) => (
-            <div class="meta">
+            <div class="claimline">
               🎁 {cl.claim.buyerName} is getting {cl.claim.quantity > 1 ? cl.claim.quantity : "it"}
             </div>
           ))}
-        {!showClaims && v.claims.length > 0 && <span class="pill ok">Bought for you</span>}
-        <div class="actions" style="margin-top:6px">
-          {!first && (
-            <form class="inline" method="post" action={`/app/lists/${list.id}/move/${v.item.id}?dir=up`}>
-              <button class="small" type="submit" aria-label="Move up">
-                ↑
-              </button>
-            </form>
-          )}
-          {!last && (
-            <form class="inline" method="post" action={`/app/lists/${list.id}/move/${v.item.id}?dir=down`}>
-              <button class="small" type="submit" aria-label="Move down">
-                ↓
+        <div class="tools">
+          <form class="inline" method="post" action={`/app/lists/${list.id}/move/${v.item.id}?dir=up`}>
+            <button class="small icon" type="submit" aria-label="Move up" title="Move up" disabled={first}>
+              ↑
+            </button>
+          </form>
+          <form class="inline" method="post" action={`/app/lists/${list.id}/move/${v.item.id}?dir=down`}>
+            <button class="small icon" type="submit" aria-label="Move down" title="Move down" disabled={last}>
+              ↓
+            </button>
+          </form>
+          <a class="btn small" href={editUrl}>
+            Edit
+          </a>
+          {siblings.length > 0 && (
+            <form class="inline" method="post" action={`/app/lists/${list.id}/move-items`}>
+              <input type="hidden" name="items" value={v.item.id} />
+              <select name="to" aria-label={`Move ${v.item.title} to`} required>
+                <option value="">Move to…</option>
+                {siblings.map((l) => (
+                  <option value={l.id}>{l.name}</option>
+                ))}
+              </select>
+              <button class="small" type="submit" name="mode" value="move">
+                Move
               </button>
             </form>
           )}
           <form class="inline" method="post" action={`/app/lists/${list.id}/remove/${v.item.id}`}>
-            <button class="small" type="submit">
-              Remove from list
+            <button class="small ghost" type="submit">
+              Remove
             </button>
           </form>
         </div>
@@ -485,6 +586,7 @@ appRoutes.post("/app/lists/:id", async (c) => {
   const eventDate = str(form, "event_date", 10);
   const makeDefault = str(form, "is_default") === "1";
   const archive = str(form, "archive") === "1";
+  const layout = str(form, "layout", 20);
   if (makeDefault && !list.isDefault) {
     await db.update(lists).set({ isDefault: false }).where(eq(lists.personId, list.personId));
   }
@@ -495,6 +597,7 @@ appRoutes.post("/app/lists/:id", async (c) => {
       eventDate: isIsoDate(eventDate) ? eventDate : null,
       isDefault: makeDefault || (list.isDefault && !archive),
       archivedAt: archive ? Date.now() : null,
+      layout: (LIST_LAYOUTS as readonly string[]).includes(layout) ? (layout as ListLayout) : list.layout,
     })
     .where(eq(lists.id, list.id));
   return c.redirect(archive ? "/app" : `/app/lists/${list.id}`);
@@ -521,6 +624,49 @@ appRoutes.post("/app/lists/:id/include", async (c) => {
     }
   }
   return c.redirect(`/app/lists/${found.list.id}`);
+});
+
+/**
+ * Moves (or, with mode=copy, also adds) items from this list to another of the
+ * same owner's active lists. Items keep their order and go to the end of the
+ * target list; items already there aren't duplicated. Claims keep the list they
+ * were made from, so moving never changes when a purchase is revealed.
+ */
+appRoutes.post("/app/lists/:id/move-items", async (c) => {
+  const found = await loadEditableList(c, c.req.param("id"));
+  if (!found) return notFound(c);
+  const { list } = found;
+  const form = await c.req.parseBody({ all: true });
+  const chosen = [...new Set(all(form, "items"))];
+  const copy = str(form, "mode") === "copy";
+  const db = getDb(c.env.DB);
+  const target = await db.select().from(lists).where(eq(lists.id, str(form, "to", 40))).get();
+  if (!target || target.id === list.id || target.personId !== list.personId || target.archivedAt) {
+    return c.redirect(`/app/lists/${list.id}?msg=${encodeURIComponent("Pick another of this person's lists.")}`);
+  }
+  const rows = chosen.length
+    ? await db
+        .select({ itemId: listItems.itemId })
+        .from(listItems)
+        .where(and(eq(listItems.listId, list.id), inArray(listItems.itemId, chosen)))
+        .orderBy(asc(listItems.position))
+        .all()
+    : [];
+  if (rows.length) {
+    let pos = await nextPosition(db, target.id);
+    const ids = rows.map((r) => r.itemId);
+    await db.batch([
+      db
+        .insert(listItems)
+        .values(ids.map((itemId) => ({ listId: target.id, itemId, position: pos++ })))
+        .onConflictDoNothing(),
+      ...(copy ? [] : [db.delete(listItems).where(and(eq(listItems.listId, list.id), inArray(listItems.itemId, ids)))]),
+    ]);
+  }
+  const n = rows.length;
+  const what = n === 1 ? "1 item" : `${n} items`;
+  const msg = n === 0 ? "Nothing was selected." : `${copy ? "Added" : "Moved"} ${what} to ${target.name}.`;
+  return c.redirect(`/app/lists/${list.id}?msg=${encodeURIComponent(msg)}`);
 });
 
 appRoutes.post("/app/lists/:id/remove/:itemId", async (c) => {
