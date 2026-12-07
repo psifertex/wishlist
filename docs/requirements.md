@@ -103,6 +103,10 @@ Features postponed past v1 are listed under [Later](#later).
 - R9. An owner can reorder, edit, and remove items, and move items (one at a
   time or a selection) to another of their lists, or also add them there.
   Claims keep the list they were made from, so moving never changes a reveal.
+- R9b. The owner, or anyone who can edit the list, can **mark an item
+  purchased** (e.g. bought outside the app) without removing it. It's stored
+  as a claim by them: buyers see it as taken, the person who marked it sees it
+  and can undo it, and it follows the usual reveal and Received rules.
 - R9a. Each list has a public **layout**: list (pictures, notes, details),
   grid (picture cards) or compact (short rows). The owner picks the default;
   visitors can switch, and their choice is remembered in a cookie.

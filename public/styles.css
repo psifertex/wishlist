@@ -175,6 +175,7 @@ button.icon { width: 32px; height: 32px; padding: 0; font-size: 0.95rem; }
   padding: 14px; margin: 12px 0; box-shadow: var(--shadow);
   transition: box-shadow 0.2s, transform 0.2s;
 }
+.item { scroll-margin-top: 130px; }
 .item:target { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft), var(--shadow); }
 .thumb { position: relative; }
 .thumb img, .thumb .noimg, .item > img, .item > .noimg {

@@ -7,7 +7,7 @@ import type { AppEnv, Viewer } from "../env";
 import { optionalViewer } from "../lib/auth";
 import { newId, newToken, sha256Hex } from "../lib/ids";
 import { imageUrl } from "../lib/images";
-import { claimedQuantity, isOwnerView, listItemViews, myOtherClaims, targetList, type ItemView } from "../lib/lists";
+import { claimedQuantity, insertClaimIfAvailable, isOwnerView, listItemViews, myOtherClaims, targetList, type ItemView } from "../lib/lists";
 import { clientIp, consumeBudget, isRateLimited } from "../lib/limits";
 import { formatCents } from "../lib/money";
 import { formatEventDate, localDate } from "../lib/time";
@@ -217,40 +217,6 @@ publicRoutes.get("/:a/:b?", async (c) => {
   if (!person) return c.notFound();
   return renderPersonList(c, person, b ?? null);
 });
-
-/**
- * Inserts a claim only if enough quantity is still unclaimed, as one SQL
- * statement. D1 runs each statement atomically, so two buyers racing for the
- * last unit can't both succeed (the earlier read is only for a friendly
- * message). The quantity is clamped to what's left. Returns false when
- * nothing was left.
- */
-async function insertClaimIfAvailable(
-  d1: D1Database,
-  cl: {
-    id: string;
-    itemId: string;
-    listId: string;
-    quantity: number;
-    buyerName: string;
-    buyerPersonId: string | null;
-    anonTokenHash: string;
-    createdAt: number;
-  },
-): Promise<boolean> {
-  const res = await d1
-    .prepare(
-      `INSERT INTO claims (id, item_id, list_id, quantity, buyer_name, buyer_person_id, anon_token_hash, created_at)
-       SELECT ?1, i.id, ?3, MIN(?4, i.quantity - t.claimed), ?5, ?6, ?7, ?8
-       FROM items i,
-            (SELECT COALESCE(SUM(quantity), 0) AS claimed FROM claims WHERE item_id = ?2 AND revoked_at IS NULL) t
-       WHERE i.id = ?2 AND i.received_at IS NULL AND i.owner_hidden_at IS NULL
-         AND i.quantity - t.claimed > 0`,
-    )
-    .bind(cl.id, cl.itemId, cl.listId, cl.quantity, cl.buyerName, cl.buyerPersonId, cl.anonTokenHash, cl.createdAt)
-    .run();
-  return (res.meta.changes ?? 0) === 1;
-}
 
 function withParam(path: string, key: string, value: string): string {
   const u = new URL(path, "http://x");
@@ -467,7 +433,11 @@ function ItemCard(props: {
         {item.notes && <p class="notes">{item.notes}</p>}
         <div class="actions status">
           {item.priority > 0 && <span class="pill hot">★ Really wants this</span>}
-          {showStatus && done && <span class="pill ok">{owner ? "Bought for you" : "Already taken"}</span>}
+          {showStatus && done && (
+            <span class="pill ok">
+              {!owner ? "Already taken" : v.claims.every((cl) => cl.mine) ? "Marked purchased" : "Bought for you"}
+            </span>
+          )}
           {showStatus && !done && v.claimedQty > 0 && (
             <span class="pill">
               {v.claimedQty} of {item.quantity} taken

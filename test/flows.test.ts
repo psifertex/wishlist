@@ -326,3 +326,48 @@ describe("public layouts", () => {
     expect(await new Client(null).html(`${path}?layout=bogus`)).toContain("items layout-grid");
   });
 });
+
+describe("marking items purchased", () => {
+  it("lets the owner mark an item bought: it stays listed, buyers see it taken, and it can be undone", async () => {
+    const { admin, person, list } = await bootstrap();
+    const item = await addItem(admin, list.id, "Socks", { quantity: "3" });
+    const pub = `/${person.slug}/${list.slug}`;
+
+    await admin.post(`/app/lists/${list.id}/purchased/${item.id}`, { quantity: "2" });
+    let manage = await admin.html(`/app/lists/${list.id}`);
+    expect(manage).toContain("Marked purchased (2)");
+    expect(manage).toContain("2 of 3 taken");
+    expect(await q<Row>("SELECT * FROM list_items WHERE item_id = ?", item.id)).toHaveLength(1);
+
+    await admin.post(`/app/lists/${list.id}/purchased/${item.id}`, {});
+    expect(await admin.html(pub)).toContain("Marked purchased");
+    const live = await q<Row>("SELECT quantity FROM claims WHERE item_id = ? AND revoked_at IS NULL", item.id);
+    expect(live.reduce((n, r) => n + r.quantity, 0)).toBe(3);
+    expect(await new Client(null).html(`${pub}?buying=1`)).toContain("Already taken");
+
+    // Nothing left to mark.
+    manage = await admin.html(`/app/lists/${list.id}`);
+    expect(manage).not.toContain(`/purchased/${item.id}`);
+
+    const [claim] = await q<Row>("SELECT id FROM claims WHERE item_id = ? AND revoked_at IS NULL LIMIT 1", item.id);
+    await admin.post(`/app/claims/${claim!.id}/undo`, { list: list.id });
+    expect(await admin.html(`/app/lists/${list.id}`)).toContain(`/purchased/${item.id}`);
+  });
+
+  it("only the person who marked it can undo, and only list editors can mark", async () => {
+    const { admin, person, list } = await bootstrap();
+    const item = await addItem(admin, list.id, "Lamp");
+    await new Client("kid@example.com").get("/app");
+    await approve(admin, "kid@example.com", "Kid");
+    const kid = new Client("kid@example.com");
+
+    expect((await kid.post(`/app/lists/${list.id}/purchased/${item.id}`, {})).status).toBe(404);
+    expect(await q<Row>("SELECT * FROM claims")).toHaveLength(0);
+
+    await admin.post(`/app/lists/${list.id}/purchased/${item.id}`, {});
+    const [claim] = await q<Row>("SELECT * FROM claims");
+    expect(claim!.buyer_person_id).toBe(person.id);
+    await kid.post(`/app/claims/${claim!.id}/undo`, {});
+    expect((await q<Row>("SELECT revoked_at FROM claims"))[0]!.revoked_at).toBeNull();
+  });
+});

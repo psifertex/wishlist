@@ -24,7 +24,7 @@ import { decodeCapture, openLibraryCover } from "../lib/capture";
 import { newId } from "../lib/ids";
 import { imageUrl, saveImageBytes, saveImageFromUrl } from "../lib/images";
 import { CAPS, isRateLimited } from "../lib/limits";
-import { itemViewsFor, type ItemView } from "../lib/lists";
+import { insertClaimIfAvailable, itemViewsFor, type ItemView } from "../lib/lists";
 import { formatCents, parsePriceToCents } from "../lib/money";
 import { uniqueListSlug } from "../lib/people";
 import { formatEventDate, isIsoDate } from "../lib/time";
@@ -438,6 +438,7 @@ appRoutes.get("/app/lists/:id", async (c) => {
             first={i === 0}
             last={i === views.length - 1}
             showClaims={!isOwner}
+            viewerName={viewer.person.displayName}
           />
         ))}
       </ul>
@@ -506,8 +507,9 @@ function ManageItem(props: {
   first: boolean;
   last: boolean;
   showClaims: boolean;
+  viewerName: string;
 }) {
-  const { c, v, list, siblings, first, last, showClaims } = props;
+  const { c, v, list, siblings, first, last, showClaims, viewerName } = props;
   const img = imageUrl(c.env, v.item.imageKey, v.item.sourceImageUrl);
   const editUrl = `/app/items/${v.item.id}?list=${list.id}`;
   const details = [v.item.format, v.item.variantText, v.item.quantity > 1 ? `wants ${v.item.quantity}` : null].filter(Boolean).join(" · ");
@@ -530,14 +532,31 @@ function ManageItem(props: {
         </div>
         <div class="actions status">
           {v.item.priority > 0 && <span class="pill hot">★ Really wants this</span>}
-          {!showClaims && v.claims.length > 0 && <span class="pill ok">Bought for you</span>}
+          {!showClaims && v.claims.some((cl) => !cl.mine) && <span class="pill ok">Bought for you</span>}
+          {v.claimedQty > 0 && v.remainingQty > 0 && (
+            <span class="pill">
+              {v.claimedQty} of {v.item.quantity} taken
+            </span>
+          )}
         </div>
-        {showClaims &&
-          v.claims.map((cl) => (
+        {v.claims.map((cl) =>
+          cl.mine ? (
+            <form class="inline claimline" method="post" action={`/app/claims/${cl.claim.id}/undo`}>
+              <input type="hidden" name="list" value={list.id} />
+              <span class="mine">
+                ✓ Marked purchased{cl.claim.quantity > 1 ? ` (${cl.claim.quantity})` : ""}
+                {cl.claim.buyerName !== viewerName ? ` by ${cl.claim.buyerName}` : ""}
+              </span>
+              <button class="small ghost" type="submit">
+                Undo
+              </button>
+            </form>
+          ) : showClaims ? (
             <div class="claimline">
               🎁 {cl.claim.buyerName} is getting {cl.claim.quantity > 1 ? cl.claim.quantity : "it"}
             </div>
-          ))}
+          ) : null,
+        )}
         <div class="tools">
           <form class="inline" method="post" action={`/app/lists/${list.id}/move/${v.item.id}?dir=up`}>
             <button class="small icon" type="submit" aria-label="Move up" title="Move up" disabled={first}>
@@ -552,6 +571,16 @@ function ManageItem(props: {
           <a class="btn small" href={editUrl}>
             Edit
           </a>
+          {v.remainingQty > 0 && !v.item.ownerHiddenAt && (
+            <form class="inline" method="post" action={`/app/lists/${list.id}/purchased/${v.item.id}`}>
+              {v.remainingQty > 1 && (
+                <input type="number" name="quantity" min={1} max={v.remainingQty} value={v.remainingQty} aria-label="How many were bought" />
+              )}
+              <button class="small" type="submit" title="Keep it on the list, shown to buyers as already taken">
+                Mark purchased
+              </button>
+            </form>
+          )}
           {siblings.length > 0 && (
             <form class="inline" method="post" action={`/app/lists/${list.id}/move-items`}>
               <input type="hidden" name="items" value={v.item.id} />
@@ -667,6 +696,52 @@ appRoutes.post("/app/lists/:id/move-items", async (c) => {
   const what = n === 1 ? "1 item" : `${n} items`;
   const msg = n === 0 ? "Nothing was selected." : `${copy ? "Added" : "Moved"} ${what} to ${target.name}.`;
   return c.redirect(`/app/lists/${list.id}?msg=${encodeURIComponent(msg)}`);
+});
+
+/**
+ * The owner or someone who manages the list marks an item as bought (e.g. it
+ * was bought outside the app). It stays on the list and buyers see it as
+ * taken. Recorded as a claim by the viewer, so they can undo it and it follows
+ * the usual reveal and Received rules.
+ */
+appRoutes.post("/app/lists/:id/purchased/:itemId", async (c) => {
+  const found = await loadEditableList(c, c.req.param("id"));
+  if (!found) return notFound(c);
+  const viewer = c.get("viewer");
+  const db = getDb(c.env.DB);
+  const itemId = c.req.param("itemId");
+  const onList = await db
+    .select({ quantity: items.quantity })
+    .from(listItems)
+    .innerJoin(items, eq(items.id, listItems.itemId))
+    .where(and(eq(listItems.listId, found.list.id), eq(listItems.itemId, itemId)))
+    .get();
+  if (!onList) return notFound(c);
+  const form = await c.req.parseBody();
+  await insertClaimIfAvailable(c.env.DB, {
+    id: newId(),
+    itemId,
+    listId: found.list.id,
+    quantity: int(form, "quantity", 1, 99, onList.quantity),
+    buyerName: viewer.person.displayName,
+    buyerPersonId: viewer.person.id,
+    anonTokenHash: null,
+    createdAt: Date.now(),
+  });
+  return c.redirect(`/app/lists/${found.list.id}#item-${itemId}`);
+});
+
+/** Undoes a purchase the viewer marked themselves. */
+appRoutes.post("/app/claims/:id/undo", async (c) => {
+  const viewer = c.get("viewer");
+  const db = getDb(c.env.DB);
+  const form = await c.req.parseBody();
+  const claim = await db.select().from(claims).where(eq(claims.id, c.req.param("id"))).get();
+  if (claim && !claim.revokedAt && claim.buyerPersonId === viewer.person.id) {
+    await db.update(claims).set({ revokedAt: Date.now() }).where(eq(claims.id, claim.id));
+  }
+  const back = str(form, "list", 40);
+  return c.redirect(back ? `/app/lists/${back}${claim ? `#item-${claim.itemId}` : ""}` : "/app");
 });
 
 appRoutes.post("/app/lists/:id/remove/:itemId", async (c) => {

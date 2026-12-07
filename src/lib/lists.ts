@@ -92,10 +92,11 @@ export async function itemViewsFor(
   const byItem = new Map<string, ClaimView[]>();
   for (const { claim, eventDate } of claimRows) {
     const revealed = isRevealed({ claimCreatedAt: claim.createdAt, listEventDate: eventDate }, p.now, p.timeZone);
-    if (owner && !revealed) continue;
     const mine =
       (!!p.anonTokenHash && claim.anonTokenHash === p.anonTokenHash) ||
       (!!p.viewer && claim.buyerPersonId === p.viewer.person.id);
+    // The owner always sees purchases they marked themselves.
+    if (owner && !revealed && !mine) continue;
     const arr = byItem.get(claim.itemId) ?? [];
     arr.push({ claim, revealed, mine });
     byItem.set(claim.itemId, arr);
@@ -152,4 +153,38 @@ export async function claimedQuantity(db: Db, itemId: string): Promise<number> {
     .where(and(eq(claims.itemId, itemId), isNull(claims.revokedAt)))
     .all();
   return rows.reduce((n, r) => n + r.q, 0);
+}
+
+/**
+ * Inserts a claim only if enough quantity is still unclaimed, as one SQL
+ * statement. D1 runs each statement atomically, so two buyers racing for the
+ * last unit can't both succeed (the earlier read is only for a friendly
+ * message). The quantity is clamped to what's left. Returns false when
+ * nothing was left.
+ */
+export async function insertClaimIfAvailable(
+  d1: D1Database,
+  cl: {
+    id: string;
+    itemId: string;
+    listId: string;
+    quantity: number;
+    buyerName: string;
+    buyerPersonId: string | null;
+    anonTokenHash: string | null;
+    createdAt: number;
+  },
+): Promise<boolean> {
+  const res = await d1
+    .prepare(
+      `INSERT INTO claims (id, item_id, list_id, quantity, buyer_name, buyer_person_id, anon_token_hash, created_at)
+       SELECT ?1, i.id, ?3, MIN(?4, i.quantity - t.claimed), ?5, ?6, ?7, ?8
+       FROM items i,
+            (SELECT COALESCE(SUM(quantity), 0) AS claimed FROM claims WHERE item_id = ?2 AND revoked_at IS NULL) t
+       WHERE i.id = ?2 AND i.received_at IS NULL AND i.owner_hidden_at IS NULL
+         AND i.quantity - t.claimed > 0`,
+    )
+    .bind(cl.id, cl.itemId, cl.listId, cl.quantity, cl.buyerName, cl.buyerPersonId, cl.anonTokenHash, cl.createdAt)
+    .run();
+  return (res.meta.changes ?? 0) === 1;
 }
