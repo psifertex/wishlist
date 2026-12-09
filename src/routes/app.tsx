@@ -19,7 +19,7 @@ import {
   type Person,
 } from "../db/schema";
 import type { AppEnv, Viewer } from "../env";
-import { canEditPerson, resolveLogin, verifiedEmail } from "../lib/auth";
+import { cancelRequest, canEditPerson, requestAccess, resolveLogin, verifiedEmail } from "../lib/auth";
 import { decodeCapture, openLibraryCover } from "../lib/capture";
 import { newId } from "../lib/ids";
 import { imageUrl, saveImageBytes, saveImageFromUrl } from "../lib/images";
@@ -64,8 +64,46 @@ const requireLogin = createMiddleware<AppEnv>(async (c, next) => {
     c.set("viewer", state.viewer);
     return next();
   }
+  const path = new URL(c.req.url).pathname;
+  const isPost = c.req.method === "POST";
+  if (state.kind === "new") {
+    // Nothing is recorded until they confirm their name, so signing in with
+    // the wrong account and leaving creates no request for admins to reject.
+    if (isPost && path === "/app/request") {
+      const form = await c.req.parseBody();
+      const name = String(form.name ?? "").trim().slice(0, 60);
+      // A full queue shows its own page on the next load.
+      if (name) await requestAccess(c.env, email, name);
+      return c.redirect("/app");
+    }
+    return c.html(
+      <Message title="Ask for access">
+        <p>
+          You're signed in as <strong>{email}</strong>, which isn't on this family's list yet. Send a request and an
+          admin will let you in.
+        </p>
+        <form method="post" action="/app/request">
+          <label for="name">Your name, so the admins know who you are</label>
+          <input id="name" type="text" name="name" required maxlength={60} autofocus />
+          <p class="actions">
+            <button class="primary" type="submit">
+              Request access
+            </button>
+            <a class="btn" href="/logout">
+              Wrong account? Log out
+            </a>
+          </p>
+        </form>
+      </Message>,
+      403,
+    );
+  }
   if (state.kind === "pending") {
-    if (c.req.method === "POST" && new URL(c.req.url).pathname === "/app/request") {
+    if (isPost && path === "/app/request/cancel") {
+      await cancelRequest(c.env, email);
+      return c.redirect("/logout");
+    }
+    if (isPost && path === "/app/request") {
       const form = await c.req.parseBody();
       const name = String(form.name ?? "").trim().slice(0, 60);
       if (name) await getDb(c.env.DB).update(users).set({ requestedName: name }).where(eq(users.email, email));
@@ -78,12 +116,19 @@ const requireLogin = createMiddleware<AppEnv>(async (c, next) => {
         </p>
         <form method="post" action="/app/request">
           <label for="name">Your name, so the admins know who you are</label>
-          <input id="name" type="text" name="name" value={state.user.requestedName ?? ""} maxlength={60} />
+          <input id="name" type="text" name="name" value={state.user.requestedName ?? ""} required maxlength={60} />
           <p>
             <button type="submit">Save</button>
           </p>
         </form>
-        <SwitchAccount email={email} />
+        <form method="post" action="/app/request/cancel">
+          <p class="muted">
+            Wrong account?{" "}
+            <button class="small" type="submit">
+              Cancel this request and log out
+            </button>
+          </p>
+        </form>
       </Message>,
       403,
     );

@@ -59,10 +59,13 @@ Features postponed past v1 are listed under [Later](#later).
   real gate.
 - R4b. **Pending approval.** The first time someone logs in with an email that
   isn't on the allowlist:
-  - They're recorded as **pending**, with their email, the name from the Access
-    identity when available, and the time of the request.
+  - They're asked for their name and choose **Request access**, or log out if
+    they signed in with the wrong account. Nothing is recorded until they
+    send the request.
+  - The request is recorded as **pending**, with their email, name and time.
   - They see "Your request is waiting for an admin to approve it" and nothing
-    else.
+    else. They can change their name, or cancel the request (which deletes
+    it and logs them out).
   - The admin dashboard shows a pending count and a queue. For each request an
     admin can:
     - **Approve:** link to an existing Person or create a new one, and

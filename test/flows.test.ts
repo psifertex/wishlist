@@ -14,6 +14,12 @@ async function bootstrap() {
   return { admin, person: person!, list: list! };
 }
 
+/** A new login confirms their name, which records the pending request. */
+async function ask(email: string, name = "Someone") {
+  const res = await new Client(email).post("/app/request", { name });
+  expect(res.status).toBe(302);
+}
+
 async function approve(admin: Client, email: string, name: string, manages = "") {
   const res = await admin.post("/app/admin/approve", { email, person: "new", name, manages });
   expect(res.status).toBe(302);
@@ -37,9 +43,15 @@ describe("login and approval (R4a, R4b)", () => {
     const stranger = new Client("kid@example.com");
     let res = await stranger.get("/app");
     expect(res.status).toBe(403);
-    expect(await res.text()).toContain("waiting for an admin");
+    expect(await res.text()).toContain("Request access");
+    // Just signing in records nothing, and a blank name doesn't either.
+    expect(await q<Row>("SELECT * FROM users WHERE email = ?", "kid@example.com")).toHaveLength(0);
+    await stranger.post("/app/request", { name: "  " });
+    expect(await q<Row>("SELECT * FROM users WHERE email = ?", "kid@example.com")).toHaveLength(0);
+
     await stranger.post("/app/request", { name: "Kid" });
     expect((await q<Row>("SELECT * FROM users WHERE email = ?", "kid@example.com"))[0]!.requested_name).toBe("Kid");
+    expect(await stranger.html("/app")).toContain("waiting for an admin");
 
     expect(await admin.html("/app/admin")).toContain("kid@example.com");
     await approve(admin, "kid@example.com", "Kid");
@@ -53,13 +65,13 @@ describe("login and approval (R4a, R4b)", () => {
 
   it("rejects, blocks non-admins from admin pages, and protects the last admin", async () => {
     const { admin, person } = await bootstrap();
-    await new Client("spam@example.com").get("/app");
+    await ask("spam@example.com");
     await admin.post("/app/admin/reject", { email: "spam@example.com" });
     const res = await new Client("spam@example.com").get("/app");
     expect(res.status).toBe(403);
     expect(await res.text()).toContain("been approved");
 
-    await new Client("kid@example.com").get("/app");
+    await ask("kid@example.com");
     await approve(admin, "kid@example.com", "Kid");
     expect((await new Client("kid@example.com").get("/app/admin")).status).toBe(403);
 
@@ -86,10 +98,10 @@ describe("lists, claims and secrecy", () => {
   it("hides claims from the owner, shows them to buyers and managers, and lets buyers undo", async () => {
     const { admin } = await bootstrap();
     const kidLogin = new Client("kid@example.com");
-    await kidLogin.get("/app");
+    await ask("kid@example.com");
     const kid = await approve(admin, "kid@example.com", "Kid");
     // A parent who manages the kid.
-    await new Client("parent@example.com").get("/app");
+    await ask("parent@example.com");
     const parent = await approve(admin, "parent@example.com", "Parent", kid.person.id);
     const parentLogin = new Client("parent@example.com");
 
@@ -212,11 +224,18 @@ describe("logout", () => {
     expect(r2.headers.get("location")).toBe("http://gifts.test/logout");
   });
 
-  it("offers a way to switch accounts while waiting for approval", async () => {
+  it("offers a way to switch accounts before and while waiting for approval", async () => {
     await bootstrap();
-    const html = await (await new Client("someone@example.com").get("/app")).text();
-    expect(html).toContain('href="/logout"');
+    const someone = new Client("someone@example.com");
+    expect(await someone.html("/app")).toContain('href="/logout"');
     expect(await new Client(ADMIN).html("/app")).toContain("Log out");
+
+    // A pending request can be withdrawn by its owner, which also logs out.
+    await ask("someone@example.com");
+    expect(await someone.html("/app")).toContain("/app/request/cancel");
+    const res = await someone.post("/app/request/cancel", {});
+    expect(res.headers.get("location")).toBe("/logout");
+    expect(await q<Row>("SELECT * FROM users WHERE email = ?", "someone@example.com")).toHaveLength(0);
   });
 });
 
@@ -276,7 +295,7 @@ describe("moving items between lists", () => {
     const b = await addItem(admin, list.id, "Bravo");
     const res = await admin.post("/app/lists", { person: person.id, name: "Birthday" });
     const bday = res.headers.get("location")!.split("/").pop()!;
-    const kid = await new Client("kid@example.com").get("/app").then(() => approve(admin, "kid@example.com", "Kid"));
+    const kid = await ask("kid@example.com").then(() => approve(admin, "kid@example.com", "Kid"));
 
     const members = async (listId: string) =>
       (await q<Row>("SELECT item_id FROM list_items WHERE list_id = ? ORDER BY position", listId)).map((r) => r.item_id);
@@ -357,7 +376,7 @@ describe("marking items purchased", () => {
   it("only the person who marked it can undo, and only list editors can mark", async () => {
     const { admin, person, list } = await bootstrap();
     const item = await addItem(admin, list.id, "Lamp");
-    await new Client("kid@example.com").get("/app");
+    await ask("kid@example.com");
     await approve(admin, "kid@example.com", "Kid");
     const kid = new Client("kid@example.com");
 

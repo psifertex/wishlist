@@ -45,6 +45,8 @@ export async function verifiedEmail(c: Context<AppEnv>): Promise<string | null> 
 export type LoginState =
   | { kind: "active"; viewer: Viewer }
   | { kind: "pending"; user: User }
+  /** Unknown email that hasn't asked for access yet; nothing is recorded until they do. */
+  | { kind: "new" }
   | { kind: "rejected" }
   | { kind: "queue_full" };
 
@@ -54,8 +56,8 @@ async function adminExists(db: Db): Promise<boolean> {
 }
 
 /**
- * Maps a verified email to a login state (R4a/R4b). Unknown emails become
- * pending requests. The bootstrap admin email is promoted automatically, but
+ * Maps a verified email to a login state (R4a/R4b). Unknown emails are "new"
+ * until they confirm their name with requestAccess(). The bootstrap admin email is promoted automatically, but
  * only while no admin exists, so it can't be used to take over later.
  */
 export async function resolveLogin(env: Env, email: string, now = Date.now()): Promise<LoginState> {
@@ -79,22 +81,7 @@ export async function resolveLogin(env: Env, email: string, now = Date.now()): P
     user = await db.select().from(users).where(eq(users.email, email)).get();
   }
 
-  if (!user) {
-    const pending = await db.select({ n: count() }).from(users).where(eq(users.status, "pending")).get();
-    if ((pending?.n ?? 0) >= CAPS.maxPendingRequests) return { kind: "queue_full" };
-    const row: User = {
-      email,
-      personId: null,
-      status: "pending",
-      requestedName: null,
-      requestedAt: now,
-      decidedByPersonId: null,
-      decidedAt: null,
-      createdAt: now,
-    };
-    await db.insert(users).values(row).onConflictDoNothing();
-    return { kind: "pending", user: row };
-  }
+  if (!user) return (await pendingQueueFull(db)) ? { kind: "queue_full" } : { kind: "new" };
 
   if (user.status === "rejected") return { kind: "rejected" };
   if (user.status === "pending" || !user.personId) return { kind: "pending", user };
@@ -105,6 +92,32 @@ export async function resolveLogin(env: Env, email: string, now = Date.now()): P
     kind: "active",
     viewer: { email, person, isAdmin: person.isAdmin, managedIds: await managedIdsFor(db, person.id) },
   };
+}
+
+async function pendingQueueFull(db: Db): Promise<boolean> {
+  const pending = await db.select({ n: count() }).from(users).where(eq(users.status, "pending")).get();
+  return (pending?.n ?? 0) >= CAPS.maxPendingRequests;
+}
+
+/**
+ * Records a pending request once a new login confirms their name (R4b).
+ * Returns false when the queue is full. Existing rows are left alone.
+ */
+export async function requestAccess(env: Env, email: string, name: string, now = Date.now()): Promise<boolean> {
+  const db = getDb(env.DB);
+  if (await pendingQueueFull(db)) return false;
+  await db
+    .insert(users)
+    .values({ email, personId: null, status: "pending", requestedName: name, requestedAt: now, createdAt: now })
+    .onConflictDoNothing();
+  return true;
+}
+
+/** Withdraws the viewer's own request while it's still pending. */
+export async function cancelRequest(env: Env, email: string): Promise<void> {
+  await getDb(env.DB)
+    .delete(users)
+    .where(and(eq(users.email, email), eq(users.status, "pending")));
 }
 
 /** Active viewer from a login cookie, without creating pending requests. */
