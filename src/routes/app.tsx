@@ -21,6 +21,7 @@ import {
 import type { AppEnv, Viewer } from "../env";
 import { cancelRequest, canEditPerson, requestAccess, resolveLogin, verifiedEmail } from "../lib/auth";
 import { decodeCapture, openLibraryCover } from "../lib/capture";
+import { parseSharedText, resolveShareUrl } from "../lib/share";
 import { newId } from "../lib/ids";
 import { imageUrl, saveImageBytes, saveImageFromUrl } from "../lib/images";
 import { CAPS, isRateLimited } from "../lib/limits";
@@ -997,7 +998,12 @@ appRoutes.get("/add", async (c) => {
     );
   }
   const fallbackUrl = c.req.query("url");
-  const prefill: Partial<Item> = cap
+  // Text shared from another app through the iOS Shortcut (?share=), e.g. the Amazon app.
+  const shared = !cap ? parseSharedText(c.req.query("share")) : {};
+  const sharedLink = shared.url ? await resolveShareUrl(shared.url) : undefined;
+  const prefill: Partial<Item> = sharedLink || shared.title
+    ? { title: shared.title, url: sharedLink?.url ?? null, asin: sharedLink?.asin ?? null }
+    : cap
     ? {
         title: cap.title,
         url: cap.url,
@@ -1016,7 +1022,12 @@ appRoutes.get("/add", async (c) => {
       <h1>Add an item</h1>
       <Flash msg={c.req.query("err")} kind="error" />
       {cap && cap.priceCents == null && <p class="flash">We couldn't find the price on that page. Please type it in.</p>}
-      {!cap && (
+      {!cap && (sharedLink || shared.title) && (
+        <p class="flash">
+          Shared from an app, so only the link and name came through. Please add the price, and a picture if you like.
+        </p>
+      )}
+      {!cap && !sharedLink && !shared.title && (
         <p class="muted">
           Tip: add things straight from a store page with the <a href="/install">Add to Wishlist button</a>. It fills in
           the price, pictures and options for you.

@@ -67,3 +67,13 @@ describe("iOS Shortcut script", () => {
     expect(js).toContain("completion");
   });
 });
+
+describe("sharing from another app (?share=)", () => {
+  it("pre-fills the link and name from shared text", async () => {
+    const text = "Check out this deal on Amazon\n\nAnker Laptop Power Bank, 25,000mAh Travel Essential\n\nhttps://www.amazon.com/dp/B0DCBB2YTR?ref=share";
+    const html = await new Client(ADMIN).html(`/add?share=${encodeURIComponent(text)}`);
+    expect(html).toContain('value="Anker Laptop Power Bank, 25,000mAh Travel Essential"');
+    expect(html).toContain('value="https://www.amazon.com/dp/B0DCBB2YTR"');
+    expect(html).toContain("Shared from an app");
+  });
+});
