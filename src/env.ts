@@ -29,6 +29,11 @@ export interface Env {
   IMAGE_BASE_URL?: string;
   /** Amazon Associates tag for outgoing amazon.com links. Defaults to the project author's; set your own, or "none". */
   AMAZON_ASSOCIATE_TAG?: string;
+  /** Amazon Creators API credentials (Associates Central), for looking up prices of shared links. Optional. */
+  AMAZON_CREDENTIAL_ID?: string;
+  AMAZON_CREDENTIAL_SECRET?: string;
+  /** The credential's "Version" from Associates Central: 3.1 (North America, default), 3.2 (Europe), 3.3 (Far East). */
+  AMAZON_CREDENTIAL_VERSION?: string;
 }
 
 export interface Viewer {

@@ -22,6 +22,8 @@ import type { AppEnv, Viewer } from "../env";
 import { cancelRequest, canEditPerson, requestAccess, resolveLogin, verifiedEmail } from "../lib/auth";
 import { decodeCapture, openLibraryCover } from "../lib/capture";
 import { parseSharedText, resolveShareUrl } from "../lib/share";
+import { associateTag } from "../lib/affiliate";
+import { lookupAmazonItem } from "../lib/amazon-api";
 import { newId } from "../lib/ids";
 import { imageUrl, saveImageBytes, saveImageFromUrl } from "../lib/images";
 import { CAPS, isRateLimited } from "../lib/limits";
@@ -1001,33 +1003,56 @@ appRoutes.get("/add", async (c) => {
   // Text shared from another app through the iOS Shortcut (?share=), e.g. the Amazon app.
   const shared = !cap ? parseSharedText(c.req.query("share")) : {};
   const sharedLink = shared.url ? await resolveShareUrl(shared.url) : undefined;
-  const prefill: Partial<Item> = sharedLink || shared.title
-    ? { title: shared.title, url: sharedLink?.url ?? null, asin: sharedLink?.asin ?? null }
+  // Amazon's product API fills in what the page or share couldn't give us, when configured.
+  const lookupAsin = sharedLink?.asin ?? (cap && cap.priceCents == null && cap.url?.includes("amazon.com") ? cap.asin : undefined);
+  const looked = lookupAsin
+    ? await lookupAmazonItem(lookupAsin, {
+        credentialId: c.env.AMAZON_CREDENTIAL_ID,
+        credentialSecret: c.env.AMAZON_CREDENTIAL_SECRET,
+        credentialVersion: c.env.AMAZON_CREDENTIAL_VERSION,
+        partnerTag: associateTag(c.env.AMAZON_ASSOCIATE_TAG),
+      })
+    : null;
+  const isShare = !!(sharedLink || shared.title);
+  const prefill: Partial<Item> = isShare
+    ? {
+        title: looked?.title ?? shared.title,
+        url: sharedLink?.url ?? null,
+        asin: sharedLink?.asin ?? null,
+        priceCents: looked?.priceCents ?? null,
+      }
     : cap
     ? {
         title: cap.title,
         url: cap.url,
-        priceCents: cap.priceCents ?? null,
+        priceCents: cap.priceCents ?? looked?.priceCents ?? null,
         variantText: cap.variant ?? null,
         format: cap.format ?? null,
         isbn: cap.isbn ?? null,
         asin: cap.asin ?? null,
       }
     : { title: c.req.query("title")?.slice(0, 200), url: fallbackUrl && /^https?:\/\//.test(fallbackUrl) ? fallbackUrl : null };
-  const candidates = cap ? [...cap.images, ...(cap.isbn ? [openLibraryCover(cap.isbn)] : [])] : [];
+  const candidates = [
+    ...(cap?.images ?? []),
+    ...(looked?.image && !cap?.images.length ? [looked.image] : []),
+    ...(cap?.isbn ? [openLibraryCover(cap.isbn)] : []),
+  ];
   // R24: a captured item must have a price; ask for it when detection failed.
   const priceRequired = !!cap;
   return c.html(
     <Layout title="Add an item" viewer={viewer} head={<script src="/add.js" defer></script>}>
       <h1>Add an item</h1>
       <Flash msg={c.req.query("err")} kind="error" />
-      {cap && cap.priceCents == null && <p class="flash">We couldn't find the price on that page. Please type it in.</p>}
-      {!cap && (sharedLink || shared.title) && (
+      {cap && prefill.priceCents == null && <p class="flash">We couldn't find the price on that page. Please type it in.</p>}
+      {isShare && prefill.priceCents != null && (
+        <p class="flash">Shared from an app: the price and picture came from Amazon. Please check them.</p>
+      )}
+      {isShare && prefill.priceCents == null && (
         <p class="flash">
           Shared from an app, so only the link and name came through. Please add the price, and a picture if you like.
         </p>
       )}
-      {!cap && !sharedLink && !shared.title && (
+      {!cap && !isShare && (
         <p class="muted">
           Tip: add things straight from a store page with the <a href="/install">Add to Wishlist button</a>. It fills in
           the price, pictures and options for you.

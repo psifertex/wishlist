@@ -138,3 +138,20 @@ pnpm exec wrangler secret put AMAZON_ASSOCIATE_TAG -c wrangler.deploy.jsonc   # 
 ```
 
 To add no tag at all, set it to `none`. The tag is added only to the outgoing link when a page is shown; stored links are never changed. Only amazon.com links are tagged, because a `-20` tag works only on the US store.
+
+### Amazon prices for shared links (optional)
+
+A link shared or copied from the Amazon app carries only the product name and link, not the price or picture, and Amazon blocks servers from reading its product pages. With your own Amazon **Creators API** credentials, the add page looks up the price, picture and title by product ID instead. It also fills in the price when the capture script couldn't read it from an Amazon page. Without credentials, these items simply ask for the price.
+
+1. **Get credentials:** in [Amazon Associates Central](https://affiliate-program.amazon.com), open **Tools → Creators API** and create a credential. You get a **Credential ID**, a **Credential secret** (shown once, so save it) and a **Version**. Only the account's primary owner can register, and Amazon keeps API access only while the account has recent qualifying sales.
+2. **Use your own tag:** the API only accepts the Associates tag of the account the credentials belong to, so set `AMAZON_ASSOCIATE_TAG` to your tag (see above). Lookups are skipped when the tag is `none`.
+3. **Add them as Worker secrets** (each command asks for the value, so it never lands in your shell history):
+
+```sh
+pnpm exec wrangler secret put AMAZON_CREDENTIAL_ID -c wrangler.deploy.jsonc
+pnpm exec wrangler secret put AMAZON_CREDENTIAL_SECRET -c wrangler.deploy.jsonc
+# Only if your credential's Version isn't 3.1 (North America): 3.2 = Europe, 3.3 = Far East
+pnpm exec wrangler secret put AMAZON_CREDENTIAL_VERSION -c wrangler.deploy.jsonc
+```
+
+Lookups are for amazon.com items. If one fails (for example, the API refuses because of the sales requirement), the Worker log shows `amazon-api` with Amazon's error type, and the add page falls back to asking for the price.
