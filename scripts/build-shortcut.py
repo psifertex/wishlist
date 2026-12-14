@@ -57,7 +57,7 @@ def build(origin: str) -> dict:
     shared = {"Type": "ExtensionInput"}
     group = new_id()
     kind, script, result, url = new_id(), new_id(), new_id(), new_id()
-    as_text, encoded, share_url = new_id(), new_id(), new_id()
+    encoded, share_url = new_id(), new_id()
     actions = [
         action("getitemtype", UUID=kind, WFInput=attachment(shared)),
         # If the shared item is a Safari web page…
@@ -75,8 +75,9 @@ def build(origin: str) -> dict:
         action("openurl", WFInput=attachment(output(url, "URL"))),
         # …otherwise it's a link or text from another app.
         action("conditional", GroupingIdentifier=group, WFControlFlowMode=1),
-        action("gettext", UUID=as_text, WFTextActionText=text("", shared)),
-        action("urlencode", UUID=encoded, WFInput=attachment(output(as_text, "Text"))),
+        # URL Encode's input is a text field: it must be a text template. A bare
+        # variable link (WFTextTokenAttachment) arrives empty.
+        action("urlencode", UUID=encoded, WFInput=text("", shared)),
         action("url", UUID=share_url, WFURLActionURL=text(f"{origin}/add?share=", output(encoded, "URL Encoded Text"))),
         action("openurl", WFInput=attachment(output(share_url, "URL"))),
         action("conditional", GroupingIdentifier=group, WFControlFlowMode=2),

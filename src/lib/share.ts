@@ -8,6 +8,9 @@ const URL_RE = /https?:\/\/[^\s<>"']+/i;
 const SHORT_HOSTS = /^(a\.co|amzn\.to|amzn\.com|amzn\.eu|amzn\.asia)$/i;
 const BOILERPLATE = /^(check (this|it) out|check out (this|the)\b.*|i found this\b.*|look what i found\b.*|.*\bon amazon[:!.]?)$/i;
 
+/** Labels the Amazon app puts before the name, e.g. "Limited time deal: ", "Deal of the Day: ". */
+const DEAL_LABEL = /^(?:(?:[\w'’-]+\s+){0,4}deals?|deal of the day|today'?s deals?|best seller)\s*:\s*/i;
+
 export type SharedItem = { url?: string; title?: string };
 
 /** Pulls the link and a likely product name out of shared text. */
@@ -21,7 +24,7 @@ export function parseSharedText(raw: string | undefined): SharedItem {
     .map((l) => l.replace(/\s+/g, " ").trim().replace(/^["“]|["”]$/g, "").replace(/[:\-–]\s*$/, "").trim())
     .filter((l) => l && !BOILERPLATE.test(l));
   let title = lines.sort((a, b) => b.length - a.length)[0];
-  title = title?.replace(/^Amazon(\.[a-z.]+)?\s*:\s*/i, "").slice(0, 200) || undefined;
+  title = title?.replace(/^Amazon(\.[a-z.]+)?\s*:\s*/i, "").replace(DEAL_LABEL, "").slice(0, 200) || undefined;
   return { url: url && /^https?:\/\//.test(url) ? url : undefined, title };
 }
 

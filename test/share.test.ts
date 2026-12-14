@@ -12,6 +12,22 @@ describe("shared text", () => {
     expect(parseSharedText(undefined)).toEqual({});
   });
 
+  it("reads the Amazon app's copied link, without its deal label", () => {
+    // As copied from the Amazon app (Share > Copy link), Dec 2026.
+    const copied =
+      "Limited time deal: Divoom MiniToo Retro PC-Style Computer Speaker, Pixel Screen with DIY Faces | Bluetooth & USB Audio https://a.co/d/0d5g1WGa\nhttps://a.co/d/0d5g1WGa";
+    expect(parseSharedText(copied)).toEqual({
+      url: "https://a.co/d/0d5g1WGa",
+      title: "Divoom MiniToo Retro PC-Style Computer Speaker, Pixel Screen with DIY Faces | Bluetooth & USB Audio",
+    });
+    expect(parseSharedText("Deal of the Day: Hoax https://a.co/d/x").title).toBe("Hoax");
+    expect(parseSharedText("Prime Big Deal Days deal: Hoax https://a.co/d/x").title).toBe("Hoax");
+    // A colon in a real product name stays.
+    expect(parseSharedText("Design for Hackers: Reverse Engineering Beauty https://a.co/d/x").title).toBe(
+      "Design for Hackers: Reverse Engineering Beauty",
+    );
+  });
+
   it("reads ASINs only from Amazon hosts", () => {
     expect(amazonAsin("https://www.amazon.com/Anker-Laptop/dp/B0DCBB2YTR/ref=x")).toBe("B0DCBB2YTR");
     expect(amazonAsin("https://evil.example/dp/B0DCBB2YTR")).toBeUndefined();
