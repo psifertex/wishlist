@@ -14,7 +14,35 @@ export function asinFromUrl(url: URL): string | undefined {
   return /\/(?:dp|gp\/product|gp\/aw\/d)\/([A-Z0-9]{10})(?:[/?]|$)/i.exec(url.pathname + "/")?.[1]?.toUpperCase();
 }
 
+/**
+ * Prices that aren't what the item costs: monthly payment plans ("$36.67/mo
+ * for 3 months, 0% APR"), protection plans, subscriptions, coupons, trade-ins.
+ */
+const NOT_THE_PRICE = /install|monthly|month|\bemi\b|financ|\bapr\b|payment|\bppd|warranty|protection|subscri|\bsns\b|coupon|trade-?in|rental/i;
+
+function isOtherPrice(el: Element): boolean {
+  for (let n: Element | null = el; n && n !== n.ownerDocument.body; n = n.parentElement) {
+    const cls = typeof n.className === "string" ? n.className : "";
+    if (NOT_THE_PRICE.test(n.id) || NOT_THE_PRICE.test(cls)) return true;
+  }
+  // A price shown as "$36.67/mo" or "… x 3 monthly payments". Only the price's
+  // own line, so a block holding both the real price and a plan isn't skipped.
+  const around = (el.parentElement?.parentElement?.textContent ?? "").replace(/\s+/g, " ");
+  return around.length < 120 && /\/\s*mo\b|per month|monthly payments?|\d+\s*(payments|months)\b/i.test(around);
+}
+
+/** The price in Amazon's Add to Cart form: what the buyer pays, on desktop and mobile. */
+function cartFormPrice(doc: Document): { cents?: number; currency?: string } {
+  const field = (name: string) =>
+    doc.querySelector<HTMLInputElement>(`input[name="items[0.base][${name}]"], input[id="items[0.base][${name}]"]`)?.value;
+  const cents = priceToCents(field("customerVisiblePrice][amount"));
+  const code = field("customerVisiblePrice][currencyCode");
+  return cents ? { cents, currency: code && /^[A-Z]{3}$/.test(code) ? code : undefined } : {};
+}
+
 function price(doc: Document): { cents?: number; currency?: string } {
+  const fromCart = cartFormPrice(doc);
+  if (fromCart.cents) return fromCart;
   const selectors = [
     "#corePriceDisplay_desktop_feature_div .priceToPay .a-offscreen",
     "#corePriceDisplay_desktop_feature_div .apex-pricetopay-value .a-offscreen",
@@ -29,15 +57,19 @@ function price(doc: Document): { cents?: number; currency?: string } {
     "#priceblock_dealprice",
   ];
   for (const sel of selectors) {
-    const t = text(doc.querySelector(sel));
-    const cents = priceToCents(t);
-    if (cents) return { cents, currency: currencyFromText(t) };
+    for (const el of doc.querySelectorAll(sel)) {
+      if (isOtherPrice(el)) continue;
+      const t = text(el);
+      const cents = priceToCents(t);
+      if (cents) return { cents, currency: currencyFromText(t) };
+    }
   }
   // Any layout (desktop or mobile): the first real price inside Amazon's price
   // blocks. ".a-text-price" is the struck-through list price, so skip it.
   for (const el of doc.querySelectorAll(
     '[id*="corePrice" i] .a-price:not(.a-text-price) .a-offscreen, [id*="apex" i] .a-price:not(.a-text-price) .a-offscreen, [id*="buybox" i] .a-price:not(.a-text-price) .a-offscreen',
   )) {
+    if (isOtherPrice(el)) continue;
     const t = text(el);
     const c = priceToCents(t);
     if (c) return { cents: c, currency: currencyFromText(t) };

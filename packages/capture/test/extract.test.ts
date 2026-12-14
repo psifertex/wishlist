@@ -88,6 +88,19 @@ describe("amazon layouts", () => {
     expect(c.dbg).toContain("corePrice_mobile_feature_div");
   });
 
+  it("takes the Add to Cart price, never a monthly payment plan", () => {
+    const c = extract(load("amazon-mobile-installments.html"), "https://www.amazon.com/dp/B0HKJLY83D?ref=ppx_pop_mob_ap_share");
+    expect(c.price).toBe(10999); // not $36.67/mo or the $14.99 warranty
+    expect(c.currency).toBe("USD");
+  });
+
+  it("skips payment-plan and warranty prices when there's no Add to Cart price", () => {
+    const doc = load("amazon-mobile-installments.html");
+    doc.querySelector("#addToCart")!.remove();
+    const c = extract(doc, "https://www.amazon.com/dp/B0HKJLY83D");
+    expect(c.price).toBe(10999);
+  });
+
   it("cleans Amazon's page titles", async () => {
     const { cleanAmazonTitle } = await import("../src/amazon");
     expect(cleanAmazonTitle("Amazon.com: Bezier Games Ultimate Werewolf | Villagers : Bezier Games: Toys & Games")).toBe(
