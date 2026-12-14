@@ -291,10 +291,13 @@ async function renderPersonList(c: Context<AppEnv>, person: Person, listSlug: st
       .orderBy(asc(lists.createdAt))
       .all(),
   ]);
-  // The plain public page doesn't show claim status, so a fully bought item
-  // would look available and invite a duplicate. Leave it out there; buying
-  // mode still lists it as taken, and the owner view follows the reveal rule.
-  const views = owner || wantsBuying ? allViews : allViews.filter((v) => v.remainingQty > 0);
+  // A fully bought item shouldn't look available and invite a duplicate, so for
+  // anyone but the owner it moves to a collapsed section at the bottom, with or
+  // without buying mode. Items this buyer is getting stay in place so they can
+  // undo. The owner view follows the reveal rule instead.
+  const taken = (v: ItemView) => v.remainingQty === 0 && !v.claims.some((cl) => cl.mine);
+  const views = owner ? allViews : allViews.filter((v) => !taken(v));
+  const purchased = owner ? [] : allViews.filter(taken);
   const savedName = decodeURIComponent(getCookie(c, NAME_COOKIE) ?? "");
   const elsewhere = wantsBuying ? await myOtherClaims(db, person.id, views.map((v) => v.item.id), perspective) : [];
   const back = wantsBuying ? `${here}?buying=1` : here;
@@ -345,7 +348,7 @@ async function renderPersonList(c: Context<AppEnv>, person: Person, listSlug: st
           </div>
         </div>
       )}
-      {views.length === 0 ? (
+      {views.length === 0 && purchased.length === 0 ? (
         <p class="empty">
           <span class="big">🎁</span>
           Nothing on this list yet.
@@ -370,6 +373,18 @@ async function renderPersonList(c: Context<AppEnv>, person: Person, listSlug: st
               <ItemCard c={c} v={v} list={list} buying={wantsBuying} owner={owner} back={back} savedName={savedName} />
             ))}
           </ul>
+          {purchased.length > 0 && (
+            <details class="purchased">
+              <summary>
+                Already purchased ({purchased.length})
+              </summary>
+              <ul class={`items layout-${layout}`}>
+                {purchased.map((v) => (
+                  <ItemCard c={c} v={v} list={list} buying={wantsBuying} owner={false} back={back} savedName={savedName} />
+                ))}
+              </ul>
+            </details>
+          )}
         </>
       )}
       {elsewhere.length > 0 && (

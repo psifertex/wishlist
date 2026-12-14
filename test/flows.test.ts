@@ -277,19 +277,29 @@ describe("spoiler protection on person hostnames", () => {
     const plain = await new Client(null, "http://me.example").html("/");
     expect(plain).toContain(`href="http://gifts.test/${person.slug}/${list.slug}?buying=1"`);
     expect(plain).not.toContain("Already taken");
-    // A fully bought item isn't offered on the plain page, so nobody buys it twice.
-    expect(plain).not.toContain("Secret present");
+    // Even without buying mode, a fully bought item is tucked into a collapsed
+    // section after what's still wanted, so nobody buys it twice.
     await addItem(admin, list.id, "Still wanted");
-    expect(await new Client(null, "http://me.example").html("/")).toContain("Still wanted");
-    expect(await new Client(null).html(`/${person.slug}/${list.slug}`)).not.toContain("Secret present");
+    for (const page of [
+      await new Client(null, "http://me.example").html("/"),
+      await new Client(null).html(`/${person.slug}/${list.slug}`),
+    ]) {
+      const at = page.indexOf('<details class="purchased">');
+      expect(at).toBeGreaterThan(page.indexOf("Still wanted"));
+      expect(page.indexOf("Secret present")).toBeGreaterThan(at);
+    }
 
     // On the main host the owner (logged in) gets the owner view, not purchases.
     const html = await admin.html(`/${person.slug}/${list.slug}?buying=1`);
     expect(html).toContain("This is your list");
     expect(html).not.toContain("Already taken");
     expect(html).not.toContain("Aunt");
-    // Someone else sees it's taken.
-    expect(await new Client(null).html(`/${person.slug}/${list.slug}?buying=1`)).toContain("Already taken");
+    // Someone else sees it's taken, tucked into a collapsed section after what's still wanted.
+    const buying = await new Client(null).html(`/${person.slug}/${list.slug}?buying=1`);
+    expect(buying).toContain("Already taken");
+    const section = buying.indexOf('<details class="purchased">');
+    expect(section).toBeGreaterThan(buying.indexOf("Still wanted"));
+    expect(buying.indexOf("Secret present")).toBeGreaterThan(section);
   });
 });
 

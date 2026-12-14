@@ -204,6 +204,8 @@ button.icon { width: 32px; height: 32px; padding: 0; font-size: 0.95rem; }
 .item.claimed { opacity: 0.55; }
 .item.claimed .thumb img { filter: grayscale(0.6); }
 .mine { color: var(--ok); font-weight: 500; }
+details.purchased { margin-top: 28px; border-top: 1px solid var(--line); padding-top: 12px; }
+details.purchased > summary { cursor: pointer; color: var(--muted); font-size: 0.95rem; }
 
 /* Grid: picture cards. */
 .layout-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 14px; margin-top: 12px; }
