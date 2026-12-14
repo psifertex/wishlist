@@ -277,6 +277,11 @@ describe("spoiler protection on person hostnames", () => {
     const plain = await new Client(null, "http://me.example").html("/");
     expect(plain).toContain(`href="http://gifts.test/${person.slug}/${list.slug}?buying=1"`);
     expect(plain).not.toContain("Already taken");
+    // A fully bought item isn't offered on the plain page, so nobody buys it twice.
+    expect(plain).not.toContain("Secret present");
+    await addItem(admin, list.id, "Still wanted");
+    expect(await new Client(null, "http://me.example").html("/")).toContain("Still wanted");
+    expect(await new Client(null).html(`/${person.slug}/${list.slug}`)).not.toContain("Secret present");
 
     // On the main host the owner (logged in) gets the owner view, not purchases.
     const html = await admin.html(`/${person.slug}/${list.slug}?buying=1`);

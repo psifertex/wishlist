@@ -134,8 +134,9 @@ Features postponed past v1 are listed under [Later](#later).
 - R16. Admins and managers see claims on lists they manage but don't own. On
   their own lists they get the same secrecy as everyone else.
 - R17. **Spoiler deterrent (honor system):** a public list page first shows items
-  *without* claim status. There are two prominent actions: "Log in" and "I'm
-  buying a gift". Choosing the second reveals claim status with a note: "If
+  *without* claim status, and leaves out items that are already fully bought
+  so nobody buys a duplicate from it. There are two prominent actions:
+  "Log in" and "I'm buying a gift". Choosing the second reveals claim status with a note: "If
   this is your list, you'll see what's been bought for you." We accept that an
   owner could peek anyway.
 

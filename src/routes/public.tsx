@@ -282,7 +282,7 @@ async function renderPersonList(c: Context<AppEnv>, person: Person, listSlug: st
     );
   }
 
-  const [views, otherLists] = await Promise.all([
+  const [allViews, otherLists] = await Promise.all([
     listItemViews(db, list, perspective),
     db
       .select()
@@ -291,6 +291,10 @@ async function renderPersonList(c: Context<AppEnv>, person: Person, listSlug: st
       .orderBy(asc(lists.createdAt))
       .all(),
   ]);
+  // The plain public page doesn't show claim status, so a fully bought item
+  // would look available and invite a duplicate. Leave it out there; buying
+  // mode still lists it as taken, and the owner view follows the reveal rule.
+  const views = owner || wantsBuying ? allViews : allViews.filter((v) => v.remainingQty > 0);
   const savedName = decodeURIComponent(getCookie(c, NAME_COOKIE) ?? "");
   const elsewhere = wantsBuying ? await myOtherClaims(db, person.id, views.map((v) => v.item.id), perspective) : [];
   const back = wantsBuying ? `${here}?buying=1` : here;
