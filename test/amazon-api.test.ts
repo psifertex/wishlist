@@ -28,7 +28,7 @@ function fakeAmazon(getItems: () => Response) {
 }
 
 describe("Amazon Creators API lookup", () => {
-  beforeEach(() => resetAmazonTokenCache());
+  beforeEach(async () => resetAmazonTokenCache());
 
   it("gets a token, then reads title, buy-box price and picture", async () => {
     const { fetcher, calls } = fakeAmazon(() => Response.json({ itemsResult: { items: [item] } }));
@@ -60,8 +60,24 @@ describe("Amazon Creators API lookup", () => {
   it("returns null on API errors and missing items", async () => {
     const denied = fakeAmazon(() => Response.json({ type: "AccessDeniedException", reason: "AssociateNotEligible" }, { status: 403 }));
     expect(await lookupAmazonItem("B0FRF3XGQ4", cfg, denied.fetcher)).toBeNull();
+    await resetAmazonTokenCache(); // the 403 above pauses lookups
     const other = fakeAmazon(() => Response.json({ itemsResult: { items: [{ ...item, asin: "B000000000" }] } }));
     expect(await lookupAmazonItem("B0FRF3XGQ4", cfg, other.fetcher)).toBeNull();
+  });
+
+  it("pauses lookups after AssociateNotEligible instead of calling again", async () => {
+    const notEligible = () => Response.json({ type: "AccessDeniedException", reason: "AssociateNotEligible" }, { status: 403 });
+    const first = fakeAmazon(notEligible);
+    expect(await lookupAmazonItem("B0FRF3XGQ4", cfg, first.fetcher)).toBeNull();
+    const again = fakeAmazon(() => Response.json({ itemsResult: { items: [item] } }));
+    expect(await lookupAmazonItem("B0FRF3XGQ4", cfg, again.fetcher)).toBeNull();
+    expect(again.calls).toHaveLength(0);
+    // Other errors don't pause lookups.
+    await resetAmazonTokenCache();
+    const throttled = fakeAmazon(() => Response.json({ type: "ThrottleException" }, { status: 429 }));
+    await lookupAmazonItem("B0FRF3XGQ4", cfg, throttled.fetcher);
+    const after = fakeAmazon(() => Response.json({ itemsResult: { items: [item] } }));
+    expect((await lookupAmazonItem("B0FRF3XGQ4", cfg, after.fetcher))?.priceCents).toBe(4999);
   });
 
   it("only uses regular listings for the price", () => {
