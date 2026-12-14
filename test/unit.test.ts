@@ -54,3 +54,21 @@ describe("picture URLs", () => {
     expect(imageUrl(env, null, "javascript:alert(1)")).toBeNull();
   });
 });
+
+describe("Amazon Associates tag", async () => {
+  const { associateTag, outboundUrl } = await import("../src/lib/affiliate");
+  it("defaults to the project's tag, takes a configured one, and can be turned off", () => {
+    expect(associateTag(undefined)).toBe("vect35-20");
+    expect(associateTag("mine-20")).toBe("mine-20");
+    expect(associateTag("none")).toBeUndefined();
+    expect(associateTag("")).toBeUndefined();
+  });
+  it("tags only amazon.com links, replacing any tag already there", () => {
+    expect(outboundUrl("https://www.amazon.com/dp/B0DCBB2YTR", "t-20")).toBe("https://www.amazon.com/dp/B0DCBB2YTR?tag=t-20");
+    expect(outboundUrl("https://amazon.com/dp/X?tag=other-20&th=1", "t-20")).toBe("https://amazon.com/dp/X?tag=t-20&th=1");
+    expect(outboundUrl("https://www.amazon.co.uk/dp/X", "t-20")).toBe("https://www.amazon.co.uk/dp/X");
+    expect(outboundUrl("https://notamazon.com/dp/X", "t-20")).toBe("https://notamazon.com/dp/X");
+    expect(outboundUrl("https://www.amazon.com/dp/X", undefined)).toBe("https://www.amazon.com/dp/X");
+    expect(outboundUrl("https://www.amazon.com/dp/X", 'bad"tag')).toBe("https://www.amazon.com/dp/X");
+  });
+});

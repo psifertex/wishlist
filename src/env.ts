@@ -27,6 +27,8 @@ export interface Env {
   TURNSTILE_SECRET?: string;
   /** Public base URL for R2 images; falls back to serving through the Worker. */
   IMAGE_BASE_URL?: string;
+  /** Amazon Associates tag for outgoing amazon.com links. Defaults to the project author's; set your own, or "none". */
+  AMAZON_ASSOCIATE_TAG?: string;
 }
 
 export interface Viewer {

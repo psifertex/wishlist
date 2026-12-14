@@ -402,11 +402,10 @@ Ideas deliberately left out of v1:
 
   Imported items go through the same review screen as captured ones, one
   list at a time, with checkboxes to skip items.
-- **Referral codes per domain:** append our own affiliate tag (e.g. Amazon
-  Associates `tag=`) to outbound store links. The tag is chosen per public
-  hostname or per Person, so each family domain can carry its own. Needs the
-  disclosure text the programs require, and must never alter the stored URL
-  (only the outgoing link).
+- **Referral codes per domain:** one Amazon Associates tag for amazon.com
+  links is done (AMAZON_ASSOCIATE_TAG, with a default and the disclosure; see
+  README). Still to do: choosing the tag per public hostname or per Person, so
+  each family domain can carry its own, and other stores' programs.
 - **Email admins when someone is waiting for approval** (e.g. Cloudflare Email
   Workers or a free transactional email tier). This could later grow into
   approve/reject links right in the email.

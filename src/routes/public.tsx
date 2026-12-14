@@ -6,6 +6,7 @@ import { claims, hostnames, items, listItems, lists, LIST_LAYOUTS, people, type 
 import type { AppEnv, Viewer } from "../env";
 import { optionalViewer } from "../lib/auth";
 import { newId, newToken, sha256Hex } from "../lib/ids";
+import { ASSOCIATE_DISCLOSURE, associateTag, isTagged, outboundUrl } from "../lib/affiliate";
 import { imageUrl } from "../lib/images";
 import { claimedQuantity, insertClaimIfAvailable, isOwnerView, listItemViews, myOtherClaims, targetList, type ItemView } from "../lib/lists";
 import { clientIp, consumeBudget, isRateLimited } from "../lib/limits";
@@ -378,6 +379,9 @@ async function renderPersonList(c: Context<AppEnv>, person: Person, listSlug: st
           </ul>
         </>
       )}
+      {[...views, ...elsewhere].some((v) => isTagged(v.item.url, associateTag(c.env.AMAZON_ASSOCIATE_TAG))) && (
+        <p class="muted disclosure">{ASSOCIATE_DISCLOSURE}</p>
+      )}
     </Layout>,
   );
 }
@@ -414,7 +418,7 @@ function ItemCard(props: {
       <div class="body">
         <h3>
           {item.url ? (
-            <a href={item.url} rel="noopener noreferrer nofollow" target="_blank">
+            <a href={outboundUrl(item.url, associateTag(c.env.AMAZON_ASSOCIATE_TAG))} rel="noopener noreferrer nofollow" target="_blank">
               {item.title}
             </a>
           ) : (

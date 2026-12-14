@@ -126,3 +126,15 @@ To load people, logins and hostnames from the family config into the database, r
 ## Self-hosting
 
 A step-by-step guide (Cloudflare setup, required API token scopes, and instructions you can hand to an agent) is planned before the first release. In the meantime, `wrangler.deploy.example.jsonc` lists every setting.
+
+### Amazon Associates tag
+
+Links to amazon.com items carry an Amazon Associates tag. **By default it's the project author's tag (`vect35-20`)**, so purchases made through your site support this project at no cost to buyers. List pages with tagged links show Amazon's required disclosure.
+
+**If you have your own Associates account, please use your own tag.** Set it as a Worker setting:
+
+```sh
+pnpm exec wrangler secret put AMAZON_ASSOCIATE_TAG -c wrangler.deploy.jsonc   # e.g. yourname-20
+```
+
+To add no tag at all, set it to `none`. The tag is added only to the outgoing link when a page is shown; stored links are never changed. Only amazon.com links are tagged, because a `-20` tag works only on the US store.

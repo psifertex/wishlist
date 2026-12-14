@@ -390,3 +390,23 @@ describe("marking items purchased", () => {
     expect((await q<Row>("SELECT revoked_at FROM claims"))[0]!.revoked_at).toBeNull();
   });
 });
+
+describe("Amazon Associates tag on outgoing links", () => {
+  it("tags amazon.com links when shown, keeps the stored link, and shows the disclosure", async () => {
+    const { admin, person, list } = await bootstrap();
+    await addItem(admin, list.id, "Tagged thing", { url: "https://www.amazon.com/dp/B0DCBB2YTR?tag=someone-20" });
+    const html = await new Client(null).html(`/${person.slug}/${list.slug}`);
+    expect(html).toContain('href="https://www.amazon.com/dp/B0DCBB2YTR?tag=vect35-20"');
+    expect(html).toContain("As an Amazon Associate I earn from qualifying purchases.");
+    const [stored] = await q<Row>("SELECT url FROM items WHERE title = ?", "Tagged thing");
+    expect(stored!.url).toBe("https://www.amazon.com/dp/B0DCBB2YTR?tag=someone-20");
+  });
+
+  it("leaves other stores alone and shows no disclosure for them", async () => {
+    const { admin, person, list } = await bootstrap();
+    await addItem(admin, list.id, "Elsewhere", { url: "https://shop.example/p/1" });
+    const html = await new Client(null).html(`/${person.slug}/${list.slug}`);
+    expect(html).toContain('href="https://shop.example/p/1"');
+    expect(html).not.toContain("Amazon Associate");
+  });
+});
