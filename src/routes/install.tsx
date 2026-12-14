@@ -62,10 +62,10 @@ installRoutes.get("/install", async (c) => {
             </a>
           </p>
           <ol class="steps">
-            <li>Open this page in Safari on your iPhone and tap the button.</li>
+            <li>Open this page in Safari on your iPhone, tap the button, then tap <strong>Download</strong>.</li>
             <li>
-              Tap <strong>Download</strong> if asked, then open the file (Safari's downloads, or the Files app) and tap{" "}
-              <strong>Add Shortcut</strong>.
+              Open <strong>Downloads</strong> (the arrow icon by Safari's address bar, or Files → Downloads), tap{" "}
+              <strong>Add To Wishlist</strong>, then tap <strong>Add Shortcut</strong>.
             </li>
           </ol>
           <p>To use it:</p>
