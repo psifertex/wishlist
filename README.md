@@ -127,6 +127,18 @@ To load people, logins and hostnames from the family config into the database, r
 
 A step-by-step guide (Cloudflare setup, required API token scopes, and instructions you can hand to an agent) is planned before the first release. In the meantime, `wrangler.deploy.example.jsonc` lists every setting.
 
+### iOS Shortcut download
+
+The install page offers a ready-made, signed **Add To Wishlist** Shortcut once you upload one, so family members don't have to build it by hand. It has your site's address built in, so each deployment makes its own. On a Mac:
+
+```sh
+python3 scripts/build-shortcut.py https://gifts.example.com AddToWishlist.shortcut
+pnpm exec wrangler r2 object put <your R2 bucket>/shortcuts/AddToWishlist.shortcut \
+  --file AddToWishlist.shortcut --remote -c wrangler.deploy.jsonc
+```
+
+Signing uses `shortcuts sign --mode anyone` with the Mac's iCloud account; the file holds an Apple-issued certificate with an opaque ID, not your name or email. The certificate expires after about a year, so rebuild and re-upload once a year. Without R2 or an uploaded file, the install page shows only the build-it-yourself steps.
+
 ### Amazon Associates tag
 
 Links to amazon.com items carry an Amazon Associates tag. **By default it's the project author's tag (`vect35-20`)**, so purchases made through your site support this project at no cost to buyers. List pages with tagged links show Amazon's required disclosure.

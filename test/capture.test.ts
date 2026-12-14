@@ -77,3 +77,21 @@ describe("sharing from another app (?share=)", () => {
     expect(html).toContain("Shared from an app");
   });
 });
+
+describe("downloading the iOS Shortcut", () => {
+  it("offers the Shortcut only once one is uploaded, under the name Siri uses", async () => {
+    const { env } = await import("cloudflare:workers");
+    const anon = new Client(null);
+    await env.IMAGES!.delete("shortcuts/AddToWishlist.shortcut");
+    expect(await anon.html("/install")).not.toContain("/AddToWishlist.shortcut");
+    expect((await anon.fetch("/AddToWishlist.shortcut")).status).toBe(404);
+
+    await env.IMAGES!.put("shortcuts/AddToWishlist.shortcut", new Uint8Array([1, 2, 3]));
+    expect(await anon.html("/install")).toContain('href="http://gifts.test/AddToWishlist.shortcut"');
+    const res = await anon.fetch("/AddToWishlist.shortcut");
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-disposition")).toContain('filename="Add To Wishlist.shortcut"');
+    expect(new Uint8Array(await res.arrayBuffer())).toEqual(new Uint8Array([1, 2, 3]));
+    await env.IMAGES!.delete("shortcuts/AddToWishlist.shortcut");
+  });
+});
