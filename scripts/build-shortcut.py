@@ -9,8 +9,10 @@ What the shortcut does, from the share sheet:
     opens the add-page address it returns. The result goes through the URL
     action first: handing the script's text straight to Open URLs drops
     everything after "d=".
-  - Anything else (a link or text, e.g. from the Amazon app): opens
+  - Anything else (a link or text shared from another app): opens
     <origin>/add?share=<the shared text>, which fills in the link and name.
+  - Run on its own, with nothing shared: uses the clipboard the same way. The
+    Amazon app's Share button only offers "Copy link", so: copy, then run.
 
 Signing uses `shortcuts sign --mode anyone`, so anyone can import the file.
 """
@@ -88,6 +90,8 @@ def build(origin: str) -> dict:
         "WFWorkflowIcon": {"WFWorkflowIconStartColor": RED, "WFWorkflowIconGlyphNumber": GIFT_GLYPH},
         "WFWorkflowImportQuestions": [],
         "WFWorkflowInputContentItemClasses": ["WFSafariWebPageContentItem", "WFURLContentItem", "WFStringContentItem"],
+        # Run on its own (not from a share): use the copied link, e.g. from the Amazon app's "Copy link".
+        "WFWorkflowNoInputBehavior": {"Name": "WFWorkflowNoInputBehaviorGetClipboard", "Parameters": {}},
         "WFWorkflowOutputContentItemClasses": [],
         "WFWorkflowTypes": ["ActionExtension"],
         "WFQuickActionSurfaces": [],
