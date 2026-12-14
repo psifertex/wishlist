@@ -24,7 +24,7 @@ import tempfile
 import uuid
 
 GIFT_GLYPH = 59744  # wrapped present
-RED = 4282601983
+GREEN = 431817727  # 0x19BD03FF; some tables label this value "teal"
 
 
 def new_id() -> str:
@@ -87,7 +87,7 @@ def build(origin: str) -> dict:
         "WFWorkflowMinimumClientVersion": 900,
         "WFWorkflowMinimumClientVersionString": "900",
         "WFWorkflowHasShortcutInputVariables": True,
-        "WFWorkflowIcon": {"WFWorkflowIconStartColor": RED, "WFWorkflowIconGlyphNumber": GIFT_GLYPH},
+        "WFWorkflowIcon": {"WFWorkflowIconStartColor": GREEN, "WFWorkflowIconGlyphNumber": GIFT_GLYPH},
         "WFWorkflowImportQuestions": [],
         "WFWorkflowInputContentItemClasses": ["WFSafariWebPageContentItem", "WFURLContentItem", "WFStringContentItem"],
         # Run on its own (not from a share): use the copied link, e.g. from the Amazon app's "Copy link".
