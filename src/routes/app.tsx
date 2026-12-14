@@ -441,7 +441,7 @@ appRoutes.get("/app/lists/:id", async (c) => {
   const listUrl = `${publicUrl.replace(/\/$/, "")}/${list.slug}`;
 
   return c.html(
-    <Layout title={list.name} viewer={viewer}>
+    <Layout title={list.name} viewer={viewer} head={<script src="/reorder.js" defer></script>}>
       <p class="eyebrow">
         <a href="/app">My lists</a> / {owner.displayName}
       </p>
@@ -476,7 +476,8 @@ appRoutes.get("/app/lists/:id", async (c) => {
           </button>
         </form>
       )}
-      <ul class="items">
+      {views.length > 1 && <p class="muted reorder-hint" hidden>Drag ⠿ to reorder. Tap ☆ to mark what {isOwner ? "you" : owner.displayName} really want{isOwner ? "" : "s"}.</p>}
+      <ul class="items manage" data-reorder={`/app/lists/${list.id}/order`}>
         {views.map((v, i) => (
           <ManageItem
             c={c}
@@ -561,8 +562,9 @@ function ManageItem(props: {
   const img = imageUrl(c.env, v.item.imageKey, v.item.sourceImageUrl);
   const editUrl = `/app/items/${v.item.id}?list=${list.id}`;
   const details = [v.item.format, v.item.variantText, v.item.quantity > 1 ? `wants ${v.item.quantity}` : null].filter(Boolean).join(" · ");
+  const starred = v.item.priority > 0;
   return (
-    <li class="item" id={`item-${v.item.id}`}>
+    <li class="item" id={`item-${v.item.id}`} data-id={v.item.id}>
       <div class="thumb">
         {img ? <img src={img} alt="" loading="lazy" /> : <div class="noimg">🎁</div>}
         {siblings.length > 0 && (
@@ -579,7 +581,6 @@ function ManageItem(props: {
           {details}
         </div>
         <div class="actions status">
-          {v.item.priority > 0 && <span class="pill hot">★ Really wants this</span>}
           {!showClaims && v.claims.some((cl) => !cl.mine) && <span class="pill ok">Bought for you</span>}
           {v.claimedQty > 0 && v.remainingQty > 0 && (
             <span class="pill">
@@ -606,16 +607,18 @@ function ManageItem(props: {
           ) : null,
         )}
         <div class="tools">
-          <form class="inline" method="post" action={`/app/lists/${list.id}/move/${v.item.id}?dir=up`}>
-            <button class="small icon" type="submit" aria-label="Move up" title="Move up" disabled={first}>
-              ↑
-            </button>
-          </form>
-          <form class="inline" method="post" action={`/app/lists/${list.id}/move/${v.item.id}?dir=down`}>
-            <button class="small icon" type="submit" aria-label="Move down" title="Move down" disabled={last}>
-              ↓
-            </button>
-          </form>
+          <noscript>
+            <form class="inline" method="post" action={`/app/lists/${list.id}/move/${v.item.id}?dir=up`}>
+              <button class="small icon" type="submit" aria-label="Move up" title="Move up" disabled={first}>
+                ↑
+              </button>
+            </form>
+            <form class="inline" method="post" action={`/app/lists/${list.id}/move/${v.item.id}?dir=down`}>
+              <button class="small icon" type="submit" aria-label="Move down" title="Move down" disabled={last}>
+                ↓
+              </button>
+            </form>
+          </noscript>
           <a class="btn small" href={editUrl}>
             Edit
           </a>
@@ -649,6 +652,30 @@ function ManageItem(props: {
             </button>
           </form>
         </div>
+      </div>
+      <div class="side">
+        <form class="inline star-form" method="post" action={`/app/lists/${list.id}/star/${v.item.id}`}>
+          <input type="hidden" name="on" value={starred ? "0" : "1"} />
+          <button
+            class={`star${starred ? " on" : ""}`}
+            type="submit"
+            aria-pressed={starred ? "true" : "false"}
+            aria-label={`Really want ${v.item.title}`}
+            title={starred ? "Really want this (tap to unstar)" : "Mark as really want this"}
+          >
+            {starred ? "★" : "☆"}
+          </button>
+        </form>
+        <button class="grip" type="button" hidden aria-label={`Reorder ${v.item.title}. Use up and down arrow keys.`} title="Drag to reorder">
+          <svg viewBox="0 0 20 20" aria-hidden="true">
+            <circle cx="7" cy="5" r="1.6" />
+            <circle cx="13" cy="5" r="1.6" />
+            <circle cx="7" cy="10" r="1.6" />
+            <circle cx="13" cy="10" r="1.6" />
+            <circle cx="7" cy="15" r="1.6" />
+            <circle cx="13" cy="15" r="1.6" />
+          </svg>
+        </button>
       </div>
     </li>
   );
@@ -801,29 +828,77 @@ appRoutes.post("/app/lists/:id/remove/:itemId", async (c) => {
   return c.redirect(`/app/lists/${found.list.id}`);
 });
 
-appRoutes.post("/app/lists/:id/move/:itemId", async (c) => {
-  const found = await loadEditableList(c, c.req.param("id"));
-  if (!found) return notFound(c);
-  const db = getDb(c.env.DB);
+/** Item ids on a list, in their saved order. */
+async function listOrder(db: Db, listId: string): Promise<string[]> {
   const rows = await db
     .select({ itemId: listItems.itemId })
     .from(listItems)
     .innerJoin(items, eq(items.id, listItems.itemId))
-    .where(eq(listItems.listId, found.list.id))
+    .where(eq(listItems.listId, listId))
     .orderBy(asc(listItems.position), asc(items.createdAt))
     .all();
-  const order = rows.map((r) => r.itemId);
+  return rows.map((r) => r.itemId);
+}
+
+async function saveListOrder(db: Db, listId: string, order: string[]) {
+  if (!order.length) return;
+  await db.batch(
+    order.map((itemId, pos) =>
+      db.update(listItems).set({ position: pos }).where(and(eq(listItems.listId, listId), eq(listItems.itemId, itemId))),
+    ) as [any, ...any[]],
+  );
+}
+
+/** public/reorder.js sends fetch requests and wants no redirect back. */
+const wantsJson = (c: Context<AppEnv>) => (c.req.header("accept") ?? "").includes("application/json");
+
+/** Up/down buttons: the fallback when JavaScript is off. */
+appRoutes.post("/app/lists/:id/move/:itemId", async (c) => {
+  const found = await loadEditableList(c, c.req.param("id"));
+  if (!found) return notFound(c);
+  const db = getDb(c.env.DB);
+  const order = await listOrder(db, found.list.id);
   const i = order.indexOf(c.req.param("itemId"));
   const j = c.req.query("dir") === "up" ? i - 1 : i + 1;
   if (i >= 0 && j >= 0 && j < order.length) {
     [order[i], order[j]] = [order[j]!, order[i]!];
-    await db.batch(
-      order.map((itemId, pos) =>
-        db.update(listItems).set({ position: pos }).where(and(eq(listItems.listId, found.list.id), eq(listItems.itemId, itemId))),
-      ) as [any, ...any[]],
-    );
+    await saveListOrder(db, found.list.id, order);
   }
-  return c.redirect(`/app/lists/${found.list.id}`);
+  return c.redirect(`/app/lists/${found.list.id}#item-${c.req.param("itemId")}`);
+});
+
+/**
+ * Drag and drop: the new order of the items shown on the page. Items on the
+ * list that the page didn't send (e.g. received ones) keep their relative
+ * order after them.
+ */
+appRoutes.post("/app/lists/:id/order", async (c) => {
+  const found = await loadEditableList(c, c.req.param("id"));
+  if (!found) return notFound(c);
+  const db = getDb(c.env.DB);
+  const current = await listOrder(db, found.list.id);
+  const onList = new Set(current);
+  const sent = [...new Set(all(await c.req.parseBody({ all: true }), "items"))].filter((id) => onList.has(id));
+  const sentSet = new Set(sent);
+  await saveListOrder(db, found.list.id, [...sent, ...current.filter((id) => !sentSet.has(id))]);
+  return wantsJson(c) ? c.json({ ok: true }) : c.redirect(`/app/lists/${found.list.id}`);
+});
+
+/** The star on the list page: "I really want this". */
+appRoutes.post("/app/lists/:id/star/:itemId", async (c) => {
+  const found = await loadEditableList(c, c.req.param("id"));
+  if (!found) return notFound(c);
+  const db = getDb(c.env.DB);
+  const itemId = c.req.param("itemId");
+  const onList = await db
+    .select({ itemId: listItems.itemId })
+    .from(listItems)
+    .where(and(eq(listItems.listId, found.list.id), eq(listItems.itemId, itemId)))
+    .get();
+  if (!onList) return notFound(c);
+  const on = str(await c.req.parseBody(), "on") === "1";
+  await db.update(items).set({ priority: on ? 1 : 0 }).where(eq(items.id, itemId));
+  return wantsJson(c) ? c.json({ ok: true, on }) : c.redirect(`/app/lists/${found.list.id}#item-${itemId}`);
 });
 
 // ---------------------------------------------------------------- items
