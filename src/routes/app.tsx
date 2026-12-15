@@ -27,7 +27,7 @@ import { lookupAmazonItem } from "../lib/amazon-api";
 import { newId } from "../lib/ids";
 import { imageUrl, saveImageBytes, saveImageFromUrl } from "../lib/images";
 import { CAPS, isRateLimited } from "../lib/limits";
-import { insertClaimIfAvailable, itemViewsFor, type ItemView } from "../lib/lists";
+import { claimedQuantity, insertClaimIfAvailable, itemViewsFor, type ItemView } from "../lib/lists";
 import { formatCents, parsePriceToCents } from "../lib/money";
 import { uniqueListSlug } from "../lib/people";
 import { formatEventDate, isIsoDate } from "../lib/time";
@@ -1206,6 +1206,11 @@ appRoutes.get("/app/items/:id", async (c) => {
   );
   const img = imageUrl(c.env, item.imageKey, item.sourceImageUrl);
   const back = c.req.query("list");
+  // Mark purchased posts to the list it came from, so only offer it with one.
+  const purchaseList = back && memberOf.has(back) && !item.ownerHiddenAt ? back : null;
+  const remaining = purchaseList ? item.quantity - (await claimedQuantity(db, item.id)) : 0;
+  // The owner mustn't learn it's been bought; a manager may.
+  const showTaken = owner.id !== viewer.person.id;
   return c.html(
     <Layout title={item.title} viewer={viewer} head={<script src="/add.js" defer></script>}>
       <p class="muted">
@@ -1214,6 +1219,17 @@ appRoutes.get("/app/items/:id", async (c) => {
       <h1>Edit item</h1>
       <Flash msg={c.req.query("err")} kind="error" />
       {img && <img src={img} alt="" style="max-width:160px;border-radius:8px" />}
+      {purchaseList && remaining > 0 && (
+        <form class="inline" method="post" action={`/app/lists/${purchaseList}/purchased/${item.id}`}>
+          {remaining > 1 && (
+            <input type="number" name="quantity" min={1} max={remaining} value={remaining} aria-label="How many were bought" />
+          )}
+          <button type="submit" title="Keep it on the list, shown to buyers as already taken">
+            Mark purchased
+          </button>
+        </form>
+      )}
+      {purchaseList && remaining <= 0 && showTaken && <p class="muted">This has already been marked purchased.</p>}
       <form method="post" action={`/app/items/${item.id}`} enctype="multipart/form-data" class="card" data-image-form>
         <input type="hidden" name="back" value={back ?? ""} />
         <ItemFields item={item} />
