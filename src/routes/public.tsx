@@ -71,15 +71,66 @@ publicRoutes.get("/", async (c) => {
   if (site.kind === "person") return renderPersonList(c, site.person, null);
   const viewer = await optionalViewer(c);
   if (viewer) return c.redirect("/app");
+  if (await isRateLimited(c.env.RL_PUBLIC, `page:${clientIp(c)}`)) return tooMany(c);
+  const db = getDb(c.env.DB);
+  const [rows, hosts] = await Promise.all([
+    db
+      .select({ person: people, list: lists })
+      .from(lists)
+      .innerJoin(people, eq(people.id, lists.personId))
+      .where(isNull(lists.archivedAt))
+      .orderBy(asc(people.displayName), asc(lists.createdAt))
+      .all(),
+    db.select().from(hostnames).all(),
+  ]);
+  // A person with their own hostname gets links there; everyone else on this host.
+  const u = new URL(c.req.url);
+  const port = u.port && c.env.ENVIRONMENT === "development" ? `:${u.port}` : "";
+  const hostFor = new Map(hosts.map((h) => [h.personId, `${u.protocol}//${h.hostname}${port}`]));
+  const href = (person: Person, list: List) =>
+    hostFor.has(person.id) ? `${hostFor.get(person.id)}/${list.slug}` : `/${person.slug}/${list.slug}`;
+  const byPerson = new Map<string, { person: Person; lists: List[] }>();
+  for (const r of rows) {
+    const g = byPerson.get(r.person.id) ?? { person: r.person, lists: [] };
+    g.lists.push(r.list);
+    byPerson.set(r.person.id, g);
+  }
+
   return c.html(
-    <Message title="Family wishlists">
-      <p>Log in to manage your lists. If someone sent you a link to their list, open that link to see it.</p>
-      <p>
+    <Layout title="Family wishlists">
+      <h1>Family wishlists</h1>
+      <div class="banner hero-banner">
+        <p>Want to add to or manage your own list?</p>
         <a class="btn primary" href="/app">
           Log in
         </a>
-      </p>
-    </Message>,
+      </div>
+      {byPerson.size === 0 ? (
+        <p class="empty">
+          <span class="big">🎁</span>
+          No lists yet.
+        </p>
+      ) : (
+        [...byPerson.values()].map(({ person, lists: ls }) => (
+          <section class="card">
+            <h2>{person.displayName}</h2>
+            <ul class="listrows">
+              {ls.map((l) => (
+                <li>
+                  <a href={href(person, l)}>
+                    <span class="name">{l.name}</span>
+                    {l.eventDate && <span class="when">{formatEventDate(l.eventDate)}</span>}
+                    <span class="chev" aria-hidden="true">
+                      ›
+                    </span>
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </section>
+        ))
+      )}
+    </Layout>,
   );
 });
 
