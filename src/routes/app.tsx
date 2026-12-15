@@ -288,7 +288,8 @@ appRoutes.get("/app", async (c) => {
                   <li>
                     <a href={`/app/lists/${list.id}`}>
                       <span class="name">
-                        {list.name} {list.isDefault && <span class="pill">default</span>}
+                        {list.name} {list.isDefault && <span class="pill">default</span>}{" "}
+                        {list.unlisted && <span class="pill">unlisted</span>}
                       </span>
                       <span class="when">{list.eventDate ? formatEventDate(list.eventDate) : "no date"}</span>
                       <span class="n">
@@ -528,6 +529,10 @@ appRoutes.get("/app/lists/:id", async (c) => {
         </div>
         <p class="muted" style="margin-top:6px">Visitors can still switch layouts for themselves.</p>
         <label class="check">
+          <input type="checkbox" name="unlisted" value="1" checked={list.unlisted} /> Unlisted (only people with the link
+          can find it)
+        </label>
+        <label class="check">
           <input type="checkbox" name="is_default" value="1" checked={list.isDefault} /> Default list (shown when no
           event is coming up)
         </label>
@@ -702,6 +707,7 @@ appRoutes.post("/app/lists/:id", async (c) => {
       isDefault: makeDefault || (list.isDefault && !archive),
       archivedAt: archive ? Date.now() : null,
       layout: (LIST_LAYOUTS as readonly string[]).includes(layout) ? (layout as ListLayout) : list.layout,
+      unlisted: str(form, "unlisted") === "1",
     })
     .where(eq(lists.id, list.id));
   return c.redirect(archive ? "/app" : `/app/lists/${list.id}`);

@@ -9,7 +9,8 @@ import { isRevealed } from "./reveal";
  * default list, else the oldest list.
  */
 export async function targetList(db: Db, personId: string, today: string): Promise<List | undefined> {
-  const live = and(eq(lists.personId, personId), isNull(lists.archivedAt));
+  // An unlisted list needs its own link, so the person's main page never picks it.
+  const live = and(eq(lists.personId, personId), isNull(lists.archivedAt), eq(lists.unlisted, false));
   const upcoming = await db
     .select()
     .from(lists)

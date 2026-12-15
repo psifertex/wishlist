@@ -1,0 +1,1 @@
+ALTER TABLE `lists` ADD `unlisted` integer DEFAULT false NOT NULL;

@@ -78,7 +78,7 @@ publicRoutes.get("/", async (c) => {
       .select({ person: people, list: lists })
       .from(lists)
       .innerJoin(people, eq(people.id, lists.personId))
-      .where(isNull(lists.archivedAt))
+      .where(and(isNull(lists.archivedAt), eq(lists.unlisted, false)))
       .orderBy(asc(people.displayName), asc(lists.createdAt))
       .all(),
     db.select().from(hostnames).all(),
@@ -333,7 +333,7 @@ async function renderPersonList(c: Context<AppEnv>, person: Person, listSlug: st
     );
   }
 
-  const [allViews, otherLists] = await Promise.all([
+  const [allViews, personLists] = await Promise.all([
     listItemViews(db, list, perspective),
     db
       .select()
@@ -342,6 +342,8 @@ async function renderPersonList(c: Context<AppEnv>, person: Person, listSlug: st
       .orderBy(asc(lists.createdAt))
       .all(),
   ]);
+  // Unlisted lists only show up in the tabs while you're on them.
+  const otherLists = personLists.filter((l) => !l.unlisted || l.id === list.id);
   // A fully bought item shouldn't look available and invite a duplicate, so for
   // anyone but the owner it moves to a collapsed section at the bottom, with or
   // without buying mode. Items this buyer is getting stay in place so they can

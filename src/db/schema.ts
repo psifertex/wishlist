@@ -68,6 +68,8 @@ export const lists = sqliteTable(
     isDefault: integer("is_default", { mode: "boolean" }).notNull().default(false),
     /** The owner's choice; visitors can switch for themselves. */
     layout: text("layout", { enum: LIST_LAYOUTS }).notNull().default("list"),
+    /** Left off the main page and the person's list tabs; only a direct link opens it. */
+    unlisted: integer("unlisted", { mode: "boolean" }).notNull().default(false),
     archivedAt: integer("archived_at"),
     createdAt: integer("created_at").notNull(),
   },
