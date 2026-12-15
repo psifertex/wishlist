@@ -11,6 +11,8 @@
   list.querySelectorAll(".grip").forEach(function (g) { g.hidden = false; });
 
   function rows() { return Array.prototype.slice.call(list.children).filter(function (el) { return el.dataset.id; }); }
+  // Bought items (shown to managers) sit at the end and can't be dragged past.
+  function draggable(el) { return el && el.dataset.id ? el : null; }
   function orderKey() { return rows().map(function (li) { return li.dataset.id; }).join(","); }
 
   function post(url, fields) {
@@ -58,7 +60,7 @@
     var y = drag.lastClientY + window.scrollY;
     var dy = y - drag.startY;
     var mid = li.offsetTop + dy + li.offsetHeight / 2;
-    var prev = li.previousElementSibling, next = li.nextElementSibling;
+    var prev = draggable(li.previousElementSibling), next = draggable(li.nextElementSibling);
     // Move past a neighbour once the dragged row's middle crosses its middle.
     // Always move the neighbour, never the dragged row: taking the row out of
     // the DOM would drop its pointer capture and end the drag.
@@ -137,7 +139,7 @@
     if (!grip || (e.key !== "ArrowUp" && e.key !== "ArrowDown")) return;
     e.preventDefault();
     var li = grip.closest("li");
-    var other = e.key === "ArrowUp" ? li.previousElementSibling : li.nextElementSibling;
+    var other = draggable(e.key === "ArrowUp" ? li.previousElementSibling : li.nextElementSibling);
     if (!other) return;
     var top = li.offsetTop, otop = other.offsetTop;
     // Move the neighbour so the focused handle stays put in the DOM.

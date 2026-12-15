@@ -416,7 +416,12 @@ appRoutes.get("/app/lists/:id", async (c) => {
     .where(and(eq(listItems.listId, list.id), isNull(items.receivedAt)))
     .orderBy(asc(listItems.position), asc(items.createdAt))
     .all();
-  const views = await itemViewsFor(db, owner.id, rows, perspective(c));
+  const isOwner = owner.id === viewer.person.id;
+  const sorted = await itemViewsFor(db, owner.id, rows, perspective(c));
+  // A manager sees what's been bought: those go last, and stay out of the
+  // drag order so their saved places don't change.
+  const bought = (v: ItemView) => !isOwner && v.remainingQty === 0;
+  const views = [...sorted.filter((v) => !bought(v)), ...sorted.filter(bought)];
   const onList = rows.map((r) => r.item.id);
   const others = await db
     .select()
@@ -431,7 +436,6 @@ appRoutes.get("/app/lists/:id", async (c) => {
     )
     .orderBy(desc(items.createdAt))
     .all();
-  const isOwner = owner.id === viewer.person.id;
   const publicUrl = await publicUrlFor(c, db, owner);
   const siblings = await db
     .select()
@@ -487,6 +491,7 @@ appRoutes.get("/app/lists/:id", async (c) => {
             siblings={siblings}
             first={i === 0}
             last={i === views.length - 1}
+            bought={bought(v)}
             showClaims={!isOwner}
             viewerName={viewer.person.displayName}
           />
@@ -562,14 +567,15 @@ function ManageItem(props: {
   last: boolean;
   showClaims: boolean;
   viewerName: string;
+  bought: boolean;
 }) {
-  const { c, v, list, siblings, first, last, showClaims, viewerName } = props;
+  const { c, v, list, siblings, first, last, showClaims, viewerName, bought } = props;
   const img = imageUrl(c.env, v.item.imageKey, v.item.sourceImageUrl);
   const editUrl = `/app/items/${v.item.id}?list=${list.id}`;
   const details = [v.item.format, v.item.variantText, v.item.quantity > 1 ? `wants ${v.item.quantity}` : null].filter(Boolean).join(" · ");
   const starred = v.item.priority > 0;
   return (
-    <li class="item" id={`item-${v.item.id}`} data-id={v.item.id}>
+    <li class={`item${bought ? " claimed" : ""}`} id={`item-${v.item.id}`} data-id={bought ? undefined : v.item.id}>
       <div class="thumb">
         {img ? <img src={img} alt="" loading="lazy" /> : <div class="noimg">🎁</div>}
         {siblings.length > 0 && (
@@ -671,16 +677,18 @@ function ManageItem(props: {
             {starred ? "★" : "☆"}
           </button>
         </form>
-        <button class="grip" type="button" hidden aria-label={`Reorder ${v.item.title}. Use up and down arrow keys.`} title="Drag to reorder">
-          <svg viewBox="0 0 20 20" aria-hidden="true">
-            <circle cx="7" cy="5" r="1.6" />
-            <circle cx="13" cy="5" r="1.6" />
-            <circle cx="7" cy="10" r="1.6" />
-            <circle cx="13" cy="10" r="1.6" />
-            <circle cx="7" cy="15" r="1.6" />
-            <circle cx="13" cy="15" r="1.6" />
-          </svg>
-        </button>
+        {!bought && (
+          <button class="grip" type="button" hidden aria-label={`Reorder ${v.item.title}. Use up and down arrow keys.`} title="Drag to reorder">
+            <svg viewBox="0 0 20 20" aria-hidden="true">
+              <circle cx="7" cy="5" r="1.6" />
+              <circle cx="13" cy="5" r="1.6" />
+              <circle cx="7" cy="10" r="1.6" />
+              <circle cx="13" cy="10" r="1.6" />
+              <circle cx="7" cy="15" r="1.6" />
+              <circle cx="13" cy="15" r="1.6" />
+            </svg>
+          </button>
+        )}
       </div>
     </li>
   );
@@ -874,9 +882,9 @@ appRoutes.post("/app/lists/:id/move/:itemId", async (c) => {
 });
 
 /**
- * Drag and drop: the new order of the items shown on the page. Items on the
- * list that the page didn't send (e.g. received ones) keep their relative
- * order after them.
+ * Drag and drop: the new order of the items the page let you drag. Items it
+ * didn't send (bought or received ones) keep their places; the sent ones are
+ * reordered among the remaining places.
  */
 appRoutes.post("/app/lists/:id/order", async (c) => {
   const found = await loadEditableList(c, c.req.param("id"));
@@ -886,7 +894,8 @@ appRoutes.post("/app/lists/:id/order", async (c) => {
   const onList = new Set(current);
   const sent = [...new Set(all(await c.req.parseBody({ all: true }), "items"))].filter((id) => onList.has(id));
   const sentSet = new Set(sent);
-  await saveListOrder(db, found.list.id, [...sent, ...current.filter((id) => !sentSet.has(id))]);
+  const queue = [...sent];
+  await saveListOrder(db, found.list.id, current.map((id) => (sentSet.has(id) ? queue.shift()! : id)));
   return wantsJson(c) ? c.json({ ok: true }) : c.redirect(`/app/lists/${found.list.id}`);
 });
 
